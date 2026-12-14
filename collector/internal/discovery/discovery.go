@@ -112,7 +112,7 @@ func (d *Discovery) RefreshServerList(ctx context.Context) error {
 
 		for _, group := range groups {
 			for _, address := range group.Address {
-				host, port := splitAddress(address)
+				host, port := SplitAddress(address)
 				if host == "" {
 					d.log.Debug("Skipping empty address", "url", serverlist.URL, "group", group.Name)
 					continue
@@ -188,12 +188,13 @@ func (d *Discovery) fetch(ctx context.Context, url string) ([]serverListElement,
 	return groups, nil
 }
 
-// splitAddress parses a "host" or "host:port" entry.
+// SplitAddress parses a "host" or "host:port" entry. listhistory uses it too,
+// so an address read from an old list version matches the row discovery made.
 //
 // Deliberately matching the TS: it split on every ':' and read element [1], so
 // the port of a bracketless IPv6 address is whatever sits between the first two
 // colons -- which parses as no port and falls back to the default.
-func splitAddress(address string) (host string, port int) {
+func SplitAddress(address string) (host string, port int) {
 	if !strings.Contains(address, ":") {
 		return strings.TrimSpace(address), defaultPort
 	}

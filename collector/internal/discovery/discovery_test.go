@@ -30,9 +30,9 @@ func TestSplitAddress(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			host, port := splitAddress(tc.address)
+			host, port := SplitAddress(tc.address)
 			if host != tc.wantHost || port != tc.wantPort {
-				t.Errorf("splitAddress(%q) = (%q, %d), want (%q, %d)", tc.address, host, port, tc.wantHost, tc.wantPort)
+				t.Errorf("SplitAddress(%q) = (%q, %d), want (%q, %d)", tc.address, host, port, tc.wantHost, tc.wantPort)
 			}
 		})
 	}

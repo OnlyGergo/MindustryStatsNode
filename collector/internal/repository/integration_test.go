@@ -157,6 +157,76 @@ func TestRefreshServerSourceList(t *testing.T) {
 	}
 }
 
+func TestServerListPresenceSpans(t *testing.T) {
+	repo, pool := newTestRepo(t)
+	ctx := context.Background()
+
+	listID := scalar[int](t, pool, `
+		INSERT INTO serverlists (name, url, display_name)
+		VALUES ('v8', 'https://example.com/v8.json', 'V8') RETURNING id
+	`)
+	otherID := scalar[int](t, pool, `
+		INSERT INTO serverlists (name, url, display_name)
+		VALUES ('be', 'https://example.com/be.json', 'BE') RETURNING id
+	`)
+
+	refresh := func(entries ...repository.SourceListEntry) {
+		t.Helper()
+		if err := repo.RefreshServerSourceList(ctx, entries); err != nil {
+			t.Fatalf("RefreshServerSourceList: %v", err)
+		}
+	}
+	a := repository.SourceListEntry{Host: "a.example.com", Port: 6567, ServerListID: listID, DisplayName: "A"}
+	never := repository.SourceListEntry{Host: "never.example.com", Port: 6567, ServerListID: listID, DisplayName: "N"}
+	be := repository.SourceListEntry{Host: "be.example.com", Port: 6567, ServerListID: otherID, DisplayName: "BE"}
+
+	// Presence needs no servers row: the address is what is tracked.
+	refresh(a, a, never, be)
+	if got := scalar[int64](t, pool, `SELECT count(*) FROM serverlist_presence WHERE removed_at IS NULL`); got != 3 {
+		t.Fatalf("open spans = %d, want 3 (a listed twice is one span)", got)
+	}
+
+	// The next cycle drops `never`, and the BE fetch failed (no entries for it):
+	// only v8's span closes.
+	refresh(a)
+	if got := scalar[int64](t, pool, `SELECT count(*) FROM serverlist_presence WHERE removed_at IS NOT NULL`); got != 1 {
+		t.Errorf("closed spans = %d, want 1", got)
+	}
+	if got := scalar[string](t, pool, `SELECT host FROM serverlist_presence WHERE removed_at IS NOT NULL`); got != "never.example.com" {
+		t.Errorf("closed span = %s, want never.example.com", got)
+	}
+
+	// Coming back opens a second span rather than reopening the first.
+	refresh(a, never)
+	if got := scalar[int64](t, pool, `SELECT count(*) FROM serverlist_presence WHERE host = 'never.example.com'`); got != 2 {
+		t.Errorf("never.example.com spans = %d, want 2", got)
+	}
+
+	// The git backfill replaces an overlapping live span with its own dates.
+	added := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := repo.ReplaceGitPresence(ctx, listID, []repository.GitPresenceSpan{
+		{Host: "a.example.com", Port: 6567, GroupName: "A", AddedAt: added, AddedCommit: "abc"},
+	}); err != nil {
+		t.Fatalf("ReplaceGitPresence: %v", err)
+	}
+	if got := scalar[string](t, pool, `SELECT source FROM serverlist_presence WHERE host = 'a.example.com' AND removed_at IS NULL`); got != "git" {
+		t.Errorf("a's open span source = %s, want git", got)
+	}
+	if got := scalar[int64](t, pool, `SELECT count(*) FROM serverlist_presence WHERE host = 'a.example.com'`); got != 1 {
+		t.Errorf("a spans = %d, want the live one dropped", got)
+	}
+	// Rerunnable, and the live upkeep carries on from the git span.
+	if err := repo.ReplaceGitPresence(ctx, listID, []repository.GitPresenceSpan{
+		{Host: "a.example.com", Port: 6567, GroupName: "A", AddedAt: added, AddedCommit: "abc"},
+	}); err != nil {
+		t.Fatalf("ReplaceGitPresence (rerun): %v", err)
+	}
+	refresh(a, never)
+	if got := scalar[int64](t, pool, `SELECT count(*) FROM serverlist_presence WHERE host = 'a.example.com'`); got != 1 {
+		t.Errorf("a spans after rerun + refresh = %d, want 1", got)
+	}
+}
+
 func TestBulkSaveMotdsRotatesOnlyOnChange(t *testing.T) {
 	repo, pool := newTestRepo(t)
 	ctx := context.Background()

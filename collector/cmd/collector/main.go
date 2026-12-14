@@ -9,16 +9,19 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/collector"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/config"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/db"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/discovery"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/geoip"
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/listhistory"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/logging"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/peaks"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/poller"
@@ -27,6 +30,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "backfill-list-history" {
+		if err := backfillListHistory(); err != nil {
+			logging.New("Main").Error("List history backfill failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		logging.New("Main").Error("Failed to start application", "err", err)
 		os.Exit(1)
@@ -132,4 +142,36 @@ func run() error {
 	wg.Wait()
 	log.Info("Graceful shutdown complete")
 	return nil
+}
+
+// backfillListHistory is `collector backfill-list-history`: a one-off run that
+// rebuilds serverlist_presence's git spans from the list files' commit
+// history, then exits. Safe to rerun, and to run next to the live collector.
+// GITHUB_TOKEN is optional (the unauthenticated limit is 60 API calls an hour,
+// and a full run makes about 15).
+func backfillListHistory() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	logging.Init(cfg.LogLevel)
+	log := logging.New("ListHistory")
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	pool, err := db.New(ctx, cfg.DB)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Init(ctx, pool, cfg); err != nil {
+		return err
+	}
+
+	client := &listhistory.Client{
+		HTTP:  &http.Client{Timeout: 30 * time.Second},
+		Token: os.Getenv("GITHUB_TOKEN"),
+	}
+	return listhistory.Backfill(ctx, repository.New(pool, cfg.DryRun), client, log)
 }

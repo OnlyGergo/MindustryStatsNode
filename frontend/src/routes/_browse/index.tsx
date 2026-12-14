@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DetailShell } from "../../components/server-list/DetailShell";
-import { EmptyState } from "../../components/detail/EmptyState";
+import RecentChangesPanel from "../../components/timeline/RecentChangesPanel";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { docTitle } from "../../util/pageTitle.ts";
 
@@ -18,10 +18,15 @@ export const Route = createFileRoute("/_browse/")({
 function IndexComponent() {
   return (
     <DetailShell>
-      <EmptyState
-        title="Select a Server or Network"
-        message="Choose a server or network from the list to view detailed information"
-      />
+      <div className="page-scroll">
+        <div className="page">
+          <p className="text-dim text-sm">Choose a server or network from the list to view detailed information.</p>
+          {/* Home page widgets: more slot into this row. */}
+          <div className="panel-row">
+            <RecentChangesPanel />
+          </div>
+        </div>
+      </div>
     </DetailShell>
   );
 }

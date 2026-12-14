@@ -73,6 +73,11 @@ func (r *Repository) RefreshServerSourceList(ctx context.Context, servers []Sour
 	}
 
 	return r.inTx(ctx, "refreshServerSourceList", func(q querier) error {
+		// 0. Membership history, keyed on the address so it needs no server row.
+		if err := r.refreshPresence(ctx, q, servers, time.Now()); err != nil {
+			return err
+		}
+
 		// 1. Build host|port -> server_id map.
 		serverIDByKey, err := r.serverIDsByAddress(ctx, q)
 		if err != nil {
@@ -210,4 +215,159 @@ func (r *Repository) deleteStaleSourceRows(ctx context.Context, q querier, recor
 		DELETE FROM server_source_list WHERE id = ANY($1::int[])
 	`, deleteIDs)
 	return err
+}
+
+// presenceRow is one listed (serverlist, address) for serverlist_presence.
+type presenceRow struct {
+	ServerListID int    `json:"serverlist_id"`
+	Host         string `json:"host"`
+	Port         int    `json:"port"`
+	GroupName    string `json:"group_name"`
+}
+
+// dedupePresence collapses the entries to one row per (serverlist, address),
+// keeping the first group name an address was listed under, and returns the
+// serverlists they cover.
+func dedupePresence(servers []SourceListEntry) ([]presenceRow, []int) {
+	seen := make(map[presenceRow]struct{}, len(servers))
+	listSeen := make(map[int]struct{})
+	rows := make([]presenceRow, 0, len(servers))
+	var lists []int
+	for _, s := range servers {
+		key := presenceRow{ServerListID: s.ServerListID, Host: s.Host, Port: s.Port}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		key.GroupName = s.DisplayName
+		rows = append(rows, key)
+		if _, ok := listSeen[s.ServerListID]; !ok {
+			listSeen[s.ServerListID] = struct{}{}
+			lists = append(lists, s.ServerListID)
+		}
+	}
+	return rows, lists
+}
+
+// refreshPresence keeps serverlist_presence in step with what the lists hold
+// now: an address listed with no open span gets one starting now, and an open
+// span of a covered list whose address is no longer listed is closed now.
+//
+// Only the serverlists present in the input are touched, so a list whose fetch
+// failed this cycle keeps its spans open instead of reading as "everything
+// removed".
+func (r *Repository) refreshPresence(ctx context.Context, q querier, servers []SourceListEntry, now time.Time) error {
+	rows, lists := dedupePresence(servers)
+	if len(rows) == 0 {
+		return nil
+	}
+	payload, err := toJSON(rows)
+	if err != nil {
+		return &OperationError{Operation: "refreshPresence", Err: err}
+	}
+
+	if _, err := r.exec(ctx, q, "refreshPresence: close", `
+		WITH listed AS (
+			SELECT * FROM jsonb_to_recordset($1::jsonb)
+				AS x(serverlist_id int, host text, port int, group_name text)
+		)
+		UPDATE serverlist_presence p
+		SET removed_at = $2
+		WHERE p.removed_at IS NULL
+		  AND p.serverlist_id = ANY($3::int[])
+		  AND NOT EXISTS (
+			SELECT 1 FROM listed l
+			WHERE l.serverlist_id = p.serverlist_id AND l.host = p.host AND l.port = p.port
+		  )
+	`, payload, now, lists); err != nil {
+		return err
+	}
+
+	_, err = r.exec(ctx, q, "refreshPresence: open", `
+		INSERT INTO serverlist_presence (serverlist_id, host, port, group_name, added_at, source)
+		SELECT l.serverlist_id, l.host, l.port, NULLIF(l.group_name, ''), $2, 'live'
+		FROM jsonb_to_recordset($1::jsonb)
+			AS l(serverlist_id int, host text, port int, group_name text)
+		ON CONFLICT (serverlist_id, host, port) WHERE removed_at IS NULL DO NOTHING
+	`, payload, now)
+	return err
+}
+
+// GitPresenceSpan is a listing span read from a list file's commit history.
+type GitPresenceSpan struct {
+	Host          string     `json:"host"`
+	Port          int        `json:"port"`
+	GroupName     string     `json:"group_name"`
+	AddedAt       time.Time  `json:"added_at"`
+	AddedCommit   string     `json:"added_commit"`
+	RemovedAt     *time.Time `json:"removed_at"`
+	RemovedCommit string     `json:"removed_commit"`
+}
+
+// ReplaceGitPresence rewrites one serverlist's git-sourced spans, so the
+// backfill can be rerun. Live spans that overlap a git span for the same
+// address are dropped (git has the real dates for them); live spans git knows
+// nothing about, e.g. a change newer than the last commit read, stay.
+func (r *Repository) ReplaceGitPresence(ctx context.Context, serverListID int, spans []GitPresenceSpan) error {
+	payload, err := toJSON(spans)
+	if err != nil {
+		return &OperationError{Operation: "replaceGitPresence", Err: err}
+	}
+
+	return r.inTx(ctx, "replaceGitPresence", func(q querier) error {
+		if _, err := r.exec(ctx, q, "replaceGitPresence: delete git", `
+			DELETE FROM serverlist_presence WHERE serverlist_id = $1 AND source = 'git'
+		`, serverListID); err != nil {
+			return err
+		}
+
+		if _, err := r.exec(ctx, q, "replaceGitPresence: delete overlapping live", `
+			WITH git AS (
+				SELECT * FROM jsonb_to_recordset($2::jsonb)
+					AS x(host text, port int, added_at timestamptz, removed_at timestamptz)
+			)
+			DELETE FROM serverlist_presence p
+			USING git g
+			WHERE p.serverlist_id = $1
+			  AND p.source = 'live'
+			  AND p.host = g.host AND p.port = g.port
+			  AND p.added_at < COALESCE(g.removed_at, 'infinity')
+			  AND COALESCE(p.removed_at, 'infinity') > g.added_at
+		`, serverListID, payload); err != nil {
+			return err
+		}
+
+		_, err := r.exec(ctx, q, "replaceGitPresence: insert", `
+			INSERT INTO serverlist_presence
+				(serverlist_id, host, port, group_name, added_at, removed_at, added_commit, removed_commit, source)
+			SELECT $1, host, port, NULLIF(group_name, ''), added_at, removed_at,
+				   NULLIF(added_commit, ''), NULLIF(removed_commit, ''), 'git'
+			FROM jsonb_to_recordset($2::jsonb)
+				AS x(host text, port int, group_name text, added_at timestamptz, removed_at timestamptz,
+					 added_commit text, removed_commit text)
+		`, serverListID, payload)
+		return err
+	})
+}
+
+// GetEveryServerList returns every serverlist, inactive ones included: their
+// history still counts.
+func (r *Repository) GetEveryServerList(ctx context.Context) ([]ServerListRecord, error) {
+	const op = "getEveryServerList"
+
+	rows, err := r.pool.Query(ctx, `SELECT id, name, url, display_name, active FROM serverlists ORDER BY id`)
+	if err != nil {
+		return nil, &OperationError{Operation: op, Err: err}
+	}
+	defer rows.Close()
+
+	var lists []ServerListRecord
+	for rows.Next() {
+		var l ServerListRecord
+		if err := rows.Scan(&l.ID, &l.Name, &l.URL, &l.DisplayName, &l.Active); err != nil {
+			return nil, &OperationError{Operation: op, Err: err}
+		}
+		lists = append(lists, l)
+	}
+	return lists, rows.Err()
 }
