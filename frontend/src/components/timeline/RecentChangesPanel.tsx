@@ -39,7 +39,7 @@ export const RecentChangesPanel: React.FC = () => {
   return (
     <Panel
       title="Server list changes"
-      size="lg"
+      size="md"
       controls={<Segmented options={FILTERS} value={filter} onChange={setFilter} aria-label="Change type" />}
     >
       <TimelineList events={shown} loading={loading} error={error} showServer empty="No changes in this category." />
