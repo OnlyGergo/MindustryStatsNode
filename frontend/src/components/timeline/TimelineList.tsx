@@ -39,7 +39,7 @@ export const TimelineList: React.FC<TimelineListProps> = ({ events, loading, err
           <time className="text-dim text-xs tabular-nums w-24 shrink-0" dateTime={new Date(e.at).toISOString()}>
             {formatDay(e.at)}
           </time>
-          <span className={`${KIND_CLASS[e.kind]} shrink-0 min-w-20 text-center`}>{TIMELINE_KIND_LABELS[e.kind]}</span>
+          <span className={`${KIND_CLASS[e.kind]} shrink-0 min-w-16 text-center`}>{TIMELINE_KIND_LABELS[e.kind]}</span>
           {showServer && (
             <span className="min-w-0 wrap-break-word">
               {e.serverId != null ? (
