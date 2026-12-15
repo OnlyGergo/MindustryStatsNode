@@ -18,7 +18,7 @@ interface TimelineListProps {
   events: TimelineEvent[];
   loading?: boolean;
   error?: string | null;
-  /** Show which server each event is about (the home page feed); a server page already says. */
+  /** Show which server each event is about (the /history feed); a server page already says. */
   showServer?: boolean;
   empty?: string;
 }

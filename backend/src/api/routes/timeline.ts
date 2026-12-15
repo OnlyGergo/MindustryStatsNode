@@ -3,7 +3,7 @@ import { getRecentTimeline, getServerTimeline } from '../../repositories/timelin
 import { IdParam, StrictNoQuery } from '../lib/schemas.js';
 import { withCache } from '../middleware/cache.js';
 
-/** Newest events per filter group the home page widget gets; it filters client side. */
+/** Newest events per filter group the /history page gets; it filters client side. */
 const RECENT_PER_GROUP = 50;
 
 // Both are keyed on families, so the clearCaches() every merge/unmerge makes

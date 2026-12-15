@@ -25,7 +25,7 @@ export const metaRoutes = new Elysia()
   .get('/sitemap.xml', async ({ request, set }) => {
     const baseUrl = publicOrigin(request);
     // /inactive is left out: a list of dead servers is thin, and is noindex too.
-    const staticPaths = ['/', '/global', '/leaderboard'];
+    const staticPaths = ['/', '/global', '/leaderboard', '/history'];
     const { serverIds, networkIds } = await seoIndex.get();
 
     const paths = [

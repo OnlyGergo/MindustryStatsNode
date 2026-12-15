@@ -13,6 +13,7 @@ import { Route as BrowseRouteImport } from './routes/_browse'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BrowseIndexRouteImport } from './routes/_browse/index'
 import { Route as BrowseGlobalRouteImport } from './routes/_browse/global'
+import { Route as BrowseHistoryRouteImport } from './routes/_browse/history'
 import { Route as BrowseInactiveRouteImport } from './routes/_browse/inactive'
 import { Route as BrowseLeaderboardRouteImport } from './routes/_browse/leaderboard'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
@@ -42,6 +43,11 @@ const BrowseIndexRoute = BrowseIndexRouteImport.update({
 const BrowseGlobalRoute = BrowseGlobalRouteImport.update({
   id: '/global',
   path: '/global',
+  getParentRoute: () => BrowseRoute,
+} as any)
+const BrowseHistoryRoute = BrowseHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
   getParentRoute: () => BrowseRoute,
 } as any)
 const BrowseInactiveRoute = BrowseInactiveRouteImport.update({
@@ -104,6 +110,7 @@ export interface FileRoutesByFullPath {
   '/': typeof BrowseIndexRoute
   '/admin': typeof AdminRouteWithChildren
   '/global': typeof BrowseGlobalRoute
+  '/history': typeof BrowseHistoryRoute
   '/inactive': typeof BrowseInactiveRoute
   '/leaderboard': typeof BrowseLeaderboardRoute
   '/admin/hubs': typeof AdminHubsRoute
@@ -118,6 +125,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/global': typeof BrowseGlobalRoute
+  '/history': typeof BrowseHistoryRoute
   '/inactive': typeof BrowseInactiveRoute
   '/leaderboard': typeof BrowseLeaderboardRoute
   '/admin/hubs': typeof AdminHubsRoute
@@ -136,6 +144,7 @@ export interface FileRoutesById {
   '/_browse': typeof BrowseRouteWithChildren
   '/admin': typeof AdminRouteWithChildren
   '/_browse/global': typeof BrowseGlobalRoute
+  '/_browse/history': typeof BrowseHistoryRoute
   '/_browse/inactive': typeof BrowseInactiveRoute
   '/_browse/leaderboard': typeof BrowseLeaderboardRoute
   '/admin/hubs': typeof AdminHubsRoute
@@ -155,6 +164,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/global'
+    | '/history'
     | '/inactive'
     | '/leaderboard'
     | '/admin/hubs'
@@ -169,6 +179,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/global'
+    | '/history'
     | '/inactive'
     | '/leaderboard'
     | '/admin/hubs'
@@ -186,6 +197,7 @@ export interface FileRouteTypes {
     | '/_browse'
     | '/admin'
     | '/_browse/global'
+    | '/_browse/history'
     | '/_browse/inactive'
     | '/_browse/leaderboard'
     | '/admin/hubs'
@@ -233,6 +245,13 @@ declare module '@tanstack/react-router' {
       path: '/global'
       fullPath: '/global'
       preLoaderRoute: typeof BrowseGlobalRouteImport
+      parentRoute: typeof BrowseRoute
+    }
+    '/_browse/history': {
+      id: '/_browse/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof BrowseHistoryRouteImport
       parentRoute: typeof BrowseRoute
     }
     '/_browse/inactive': {
@@ -317,6 +336,7 @@ declare module '@tanstack/react-router' {
 
 interface BrowseRouteChildren {
   BrowseGlobalRoute: typeof BrowseGlobalRoute
+  BrowseHistoryRoute: typeof BrowseHistoryRoute
   BrowseInactiveRoute: typeof BrowseInactiveRoute
   BrowseLeaderboardRoute: typeof BrowseLeaderboardRoute
   BrowseIndexRoute: typeof BrowseIndexRoute
@@ -327,6 +347,7 @@ interface BrowseRouteChildren {
 
 const BrowseRouteChildren: BrowseRouteChildren = {
   BrowseGlobalRoute: BrowseGlobalRoute,
+  BrowseHistoryRoute: BrowseHistoryRoute,
   BrowseInactiveRoute: BrowseInactiveRoute,
   BrowseLeaderboardRoute: BrowseLeaderboardRoute,
   BrowseIndexRoute: BrowseIndexRoute,

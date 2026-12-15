@@ -1,13 +1,16 @@
 import React from "react";
+import { useRouterState } from "@tanstack/react-router";
 import { useAuth } from "../../context/AuthContext.tsx";
 import { AuthMe } from "../../../../common/models/auth";
 
 export interface NavItem {
-  to: "/inactive" | "/global" | "/leaderboard" | "/admin";
+  to: "/inactive" | "/history" | "/global" | "/leaderboard" | "/admin";
   label: string;
   /** Shorter label for the mobile dock. */
   dockLabel?: string;
   icon?: React.ReactNode;
+  /** Tucked into the "More" menu (desktop dropdown, mobile "..." sheet) instead of a top-level link. */
+  more?: boolean;
   /** Hidden when this returns false. Always shown when omitted. */
   visible?: (me: AuthMe | null) => boolean;
 }
@@ -40,13 +43,11 @@ export const ServersIcon: React.FC = () => (
   />
 );
 
+export const MoreIcon: React.FC = () => (
+  <Ico d={<path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />} />
+);
+
 export const navItems: NavItem[] = [
-  {
-    to: "/inactive",
-    label: "Inactive servers",
-    dockLabel: "Inactive",
-    icon: <Ico d={<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>} />,
-  },
   {
     to: "/global",
     label: "Global",
@@ -59,6 +60,18 @@ export const navItems: NavItem[] = [
     icon: <Ico d={<path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M9 20h6" />} />,
   },
   {
+    to: "/history",
+    label: "Recent history",
+    more: true,
+    icon: <Ico d={<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>} />,
+  },
+  {
+    to: "/inactive",
+    label: "Inactive servers",
+    more: true,
+    icon: <Ico d={<><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></>} />,
+  },
+  {
     to: "/admin",
     label: "Admin",
     visible: (me) => !!me?.isAdmin,
@@ -66,7 +79,13 @@ export const navItems: NavItem[] = [
   },
 ];
 
-export const useVisibleNavItems = (): NavItem[] => {
+/** Visible nav items, split into top-level links and the "More" menu's entries. */
+export const useVisibleNavItems = (): { main: NavItem[]; more: NavItem[] } => {
   const { me } = useAuth();
-  return navItems.filter((item) => !item.visible || item.visible(me));
+  const visible = navItems.filter((item) => !item.visible || item.visible(me));
+  return { main: visible.filter((i) => !i.more), more: visible.filter((i) => i.more) };
 };
+
+/** Whether the current page is one of `items` (lights up the "More" trigger). */
+export const useOnAnyOf = (items: NavItem[]): boolean =>
+  useRouterState({ select: (s) => items.some((i) => s.location.pathname === i.to || s.location.pathname.startsWith(`${i.to}/`)) });

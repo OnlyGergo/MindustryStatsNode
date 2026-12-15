@@ -73,7 +73,7 @@ async function timelineOf(where: string | undefined, replacements: Record<string
 }
 
 /**
- * The newest `perGroup` events of each home page filter (added + re-added,
+ * The newest `perGroup` events of each /history page filter (added + re-added,
  * removed, address changed) across every server, newest first. Per group, not
  * overall: address changes are rare enough that the newest N of everything
  * would often hold none.
