@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DetailShell } from "../../components/server-list/DetailShell";
+import { EmptyState } from "../../components/detail/EmptyState";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { docTitle } from "../../util/pageTitle.ts";
 
@@ -17,11 +18,10 @@ export const Route = createFileRoute("/_browse/")({
 function IndexComponent() {
   return (
     <DetailShell>
-      <div className="page-scroll">
-        <div className="page">
-          <p className="text-dim text-sm">Choose a server or network from the list to view detailed information.</p>
-        </div>
-      </div>
+      <EmptyState
+        title="Select a Server or Network"
+        message="Choose a server or network from the list to view detailed information"
+      />
     </DetailShell>
   );
 }
