@@ -10,7 +10,7 @@ export const TIMELINE_KIND_LABELS: Record<TimelineKind, string> = {
     added: 'Added',
     removed: 'Removed',
     readded: 'Re-added',
-    address_changed: 'Address updated',
+    address_changed: 'Updated',
 };
 
 export interface TimelineEvent {
