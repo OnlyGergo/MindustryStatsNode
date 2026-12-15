@@ -6,8 +6,8 @@ import { LoadingSpinner } from "../../components/LoadingSpinner.tsx";
 import { docTitle } from "../../util/pageTitle.ts";
 
 export const Route = createFileRoute("/_browse/history")({
-  staticData: { title: "Recent history", back: true },
-  head: () => ({ meta: [{ title: docTitle("Recent history") }] }),
+  staticData: { title: "Serverlist Updates", back: true },
+  head: () => ({ meta: [{ title: docTitle("Serverlist Updates") }] }),
   component: HistoryComponent,
   pendingComponent: () => (
       <DetailShell>
@@ -21,7 +21,7 @@ function HistoryComponent() {
     <DetailShell>
       <div className="page-scroll">
         <div className="page">
-          <PageHead title="Recent history" sub="Servers added to, removed from and moved within the server lists" />
+          <PageHead title="Serverlist Updates" sub="Servers added to, removed from and moved within the server lists" />
           <div className="panel-row">
             <RecentChangesPanel size="full" shown={50} />
           </div>
