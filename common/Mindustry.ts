@@ -4,7 +4,7 @@
  * brackets, like the `[Erekir]` in "RawHex [Erekir]", is part of the text.
  * Keep in step with collector/internal/mindustry/text.go.
  */
-export const MINDUSTRY_COLOUR_NAMES = ['clear', 'black', 'white', 'lightgray', 'gray', 'darkgray', 'blue', 'navy', 'royal', 'slate', 'sky', 'cyan', 'teal', 'green', 'acid', 'lime', 'forest', 'olive', 'yellow', 'gold', 'goldenrod', 'orange', 'brown', 'tan', 'brick', 'scarlet', 'crimson', 'red', 'salmon', 'pink', 'coral', 'magenta', 'purple', 'violet', 'maroon', 'accent', 'unlaunched', 'highlight', 'stat', 'negstat'] as const;
+export const MINDUSTRY_COLOUR_NAMES = ['clear', 'black', 'white', 'lightgray', 'gray', 'darkgray', 'lightgrey', 'grey', 'darkgrey', 'blue', 'navy', 'royal', 'slate', 'sky', 'cyan', 'teal', 'green', 'acid', 'lime', 'forest', 'olive', 'yellow', 'gold', 'goldenrod', 'orange', 'brown', 'tan', 'brick', 'scarlet', 'crimson', 'red', 'salmon', 'pink', 'coral', 'magenta', 'purple', 'violet', 'maroon', 'accent', 'unlaunched', 'highlight', 'stat', 'negstat'] as const;
 
 const NAME_ALT = MINDUSTRY_COLOUR_NAMES.join('|');
 

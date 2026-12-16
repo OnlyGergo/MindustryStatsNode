@@ -17,7 +17,7 @@ var VanillaModes = []string{"Survival", "Sandbox", "Attack", "PvP", "Editor"}
 // Mindustry colour markup: "[accent]Name" / "[#ff0000]Name" / "[]".  Only the
 // game's named colours and hex count; "[Erekir]" is part of the text.  Keep in
 // step with common/Mindustry.ts.
-var colorTag = regexp.MustCompile(`(?i)\[(#[0-9a-f]{3,8}|clear|black|white|lightgray|gray|darkgray|blue|navy|royal|slate|sky|cyan|teal|green|acid|lime|forest|olive|yellow|gold|goldenrod|orange|brown|tan|brick|scarlet|crimson|red|salmon|pink|coral|magenta|purple|violet|maroon|accent|unlaunched|highlight|stat|negstat)?\]`)
+var colorTag = regexp.MustCompile(`(?i)\[(#[0-9a-f]{3,8}|clear|black|white|lightgray|gray|darkgray|lightgrey|grey|darkgrey|blue|navy|royal|slate|sky|cyan|teal|green|acid|lime|forest|olive|yellow|gold|goldenrod|orange|brown|tan|brick|scarlet|crimson|red|salmon|pink|coral|magenta|purple|violet|maroon|accent|unlaunched|highlight|stat|negstat)?\]`)
 
 // StripColors is removeColorsFromMindustry from common/Mindustry.ts.
 func StripColors(text string) string {
