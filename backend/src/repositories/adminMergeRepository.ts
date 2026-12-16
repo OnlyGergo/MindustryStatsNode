@@ -45,7 +45,7 @@ const FAMILY_NAMES_SQL = `
 
 /** Lowercased, Mindustry colour tags and whitespace stripped, '' as NULL: what "same" compares. */
 const normSql = (col: string) =>
-    `NULLIF(lower(regexp_replace(regexp_replace(${col}, '\\[[^\\]]*\\]', '', 'g'), '\\s+', '', 'g')), '')`;
+    `NULLIF(lower(regexp_replace(regexp_replace(${col}, '${MINDUSTRY_COLOUR_TAG_POSIX}', '', 'gi'), '\\s+', '', 'g')), '')`;
 
 /**
  * One row per family: live address, display name + description, the span it

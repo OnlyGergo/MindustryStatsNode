@@ -12,6 +12,9 @@ func TestStripColors(t *testing.T) {
 		{"no markup", "no markup"},
 		{"[]", ""},
 		{"[not a colour!]kept", "[not a colour!]kept"},
+		{"RawHex [Erekir]", "RawHex [Erekir]"},
+		{"[red]RawHex [PvE][]", "RawHex [PvE]"},
+		{"[ACCENT]Up", "Up"},
 	}
 
 	for _, tc := range tests {

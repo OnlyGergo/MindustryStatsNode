@@ -14,8 +14,9 @@ describe('hub keywords', () => {
         expect(matchesHubKeyword(null)).toBe(false);
     });
 
-    test('colour tags cannot hide or fake a keyword', () => {
-        expect(matchesHubKeyword('[hub]Survival')).toBe(false);
+    test('colour tags cannot hide a keyword; other brackets are visible text', () => {
+        expect(matchesHubKeyword('[accent]Survival')).toBe(false);
+        expect(matchesHubKeyword('[hub]Survival')).toBe(true);
         expect(matchesHubKeyword('H[red]ub')).toBe(true);
     });
 
