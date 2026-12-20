@@ -2,14 +2,8 @@ import React, { useMemo } from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { ServerShareEntry } from "../../../../common/models/GlobalStatsTypes.js";
-import {
-    buildServerShareIndex,
-    buildShareData,
-    buildShareSeries,
-    buildTimeAxes,
-    SHARE_Y_AXIS_VALUES,
-    shareTooltipRows,
-} from "../../util/chartHelpers.ts";
+import { buildServerShareIndex, buildTimeAxes } from "../../util/chartHelpers.ts";
+import { buildShareData, buildShareSeries, SHARE_Y_AXIS_VALUES, shareTooltipRows } from "../../util/shareChart.ts";
 import { useUPlot } from "../../hooks/useUPlot.ts";
 import { UPlotFrame } from "../UPlotFrame.tsx";
 
@@ -20,7 +14,7 @@ interface ServerShareChartProps {
     visibleGroups: Set<string>;
 }
 
-// uPlot rendering half of GlobalStatsChart's server-share graph - kept in its
+// uPlot rendering half of the gamemode tab's server-share drill-down - kept in its
 // own module so it's only fetched lazily on the client (see ChartSuspense.tsx).
 const ServerShareChart: React.FC<ServerShareChartProps> = ({ data, loading, error, visibleGroups }) => {
     const pivot = useMemo(() => ({

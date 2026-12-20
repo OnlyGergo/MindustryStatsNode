@@ -219,6 +219,12 @@ body {
   background: hsl(from var(--acc) var(--h) clamp(35, s, 80) clamp(50, l, 70));
 }
 
+/* The same colour as an SVG fill (the global network pie). */
+.series-fill {
+  fill: hsl(var(--h) 60% 60%);
+  fill: hsl(from var(--acc) var(--h) clamp(35, s, 80) clamp(50, l, 70));
+}
+
 /* uPlot tooltip (util/chartTooltip.ts) */
 .chart-tip {
   background: color-mix(in srgb, var(--surf) 96%, transparent);

@@ -1,46 +1,41 @@
 import React, { useMemo } from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
-import type { GamemodePivot } from "../../hooks/api/useGamemodeHistory.ts";
-import {
-    buildShareData,
-    buildShareSeries,
-    buildTimeAxes,
-    buildUPlotData,
-    countTicks,
-    SHARE_Y_AXIS_VALUES,
-    ViewMode,
-    shareTooltipRows,
-} from "../../util/chartHelpers.ts";
+import type { SeriesPivot } from "../../hooks/api/seriesPivot.ts";
+import { buildTimeAxes, buildUPlotData, countTicks, type ViewMode } from "../../util/chartHelpers.ts";
+import { buildShareData, buildShareSeries, SHARE_Y_AXIS_VALUES, shareTooltipRows } from "../../util/shareChart.ts";
 import { cssToken, labelColor, tokenStroke } from "../../util/themeColors.ts";
 import { useUPlot } from "../../hooks/useUPlot.ts";
 import { UPlotFrame } from "../UPlotFrame.tsx";
 
-interface GamemodeChartProps {
-    pivot: GamemodePivot;
+interface SeriesHistoryChartProps {
+    pivot: SeriesPivot;
     loading: boolean;
     error: string | null;
     viewMode: ViewMode;
     visibleModes: Set<string>;
+    /** uPlot cursor sync key, one per tab. */
+    syncKey: string;
 }
 
 
-// uPlot rendering half of GlobalStatsChart's gamemode graph - kept in its own
-// module so it's only fetched lazily on the client (see ChartSuspense.tsx).
-const GamemodeChart: React.FC<GamemodeChartProps> = ({ pivot, loading, error, viewMode, visibleModes }) => {
+// uPlot rendering half of the global stats tabs' main chart (gamemodes, and the
+// networks tab's share view) - kept in its own module so it's only fetched
+// lazily on the client (see ChartSuspense.tsx).
+const SeriesHistoryChart: React.FC<SeriesHistoryChartProps> = ({ pivot, loading, error, viewMode, visibleModes, syncKey }) => {
     const isShare = viewMode === "share";
     const isAgg = viewMode === "aggregated";
-    const labels = isAgg ? ["Total Network Players"] : pivot.gamemodes;
+    const labels = isAgg ? ["Total players"] : pivot.keys;
     const markers = pivot.timestamps.length <= 80;
 
     // Lines/aggregated data ignores visibility (toggles are setSeries calls);
     // share folds hidden modes into "Other", so it rebuilds on toggle.
     const plain = useMemo(
-        () => isShare ? null : buildUPlotData(pivot.timestamps, pivot.gamemodes, pivot.index, viewMode),
+        () => isShare ? null : buildUPlotData(pivot.timestamps, pivot.keys, pivot.index, viewMode),
         [pivot, viewMode, isShare],
     );
     const share = useMemo(
-        () => isShare ? buildShareData(pivot.timestamps, pivot.gamemodes, pivot.index, visibleModes) : null,
+        () => isShare ? buildShareData(pivot.timestamps, pivot.keys, pivot.index, visibleModes) : null,
         [pivot, visibleModes, isShare],
     );
 
@@ -70,7 +65,7 @@ const GamemodeChart: React.FC<GamemodeChartProps> = ({ pivot, loading, error, vi
             legend: { show: false },
             cursor: {
                 drag: { x: false, y: false },
-                sync: { key: "gamemode-chart" },
+                sync: { key: syncKey },
             },
         }),
         tooltip: (u, idx) => {
@@ -103,4 +98,4 @@ const GamemodeChart: React.FC<GamemodeChartProps> = ({ pivot, loading, error, vi
     );
 };
 
-export default GamemodeChart;
+export default SeriesHistoryChart;

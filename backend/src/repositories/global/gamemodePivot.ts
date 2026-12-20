@@ -1,6 +1,6 @@
 // Pure row -> column pivot for the gamemode history chart. No DB/env import,
 // so it can be unit tested on its own.
-import { type GamemodeHistory } from '../../../common/models/GlobalStatsTypes.js';
+import { type GamemodeHistory } from '../../../../common/models/GlobalStatsTypes.js';
 
 export interface RawGamemodeHistoryRow {
     timestamp: number | string;

@@ -24,3 +24,18 @@ export interface GamemodeInfo {
   cleanModeName: string;
   serverCount: number;
 }
+
+// Network (server group) history, columnar like GamemodeHistory:
+// players[n][t] is networks[n] at timestamps[t]. A network's id is null for
+// the bucket of servers that belong to no network.
+export interface NetworkHistory {
+    timestamps: number[];
+    networks: NetworkSeries[];
+    players: (number | null)[][];
+}
+
+export interface NetworkSeries {
+    id: number | null;
+    /** Colour-stripped display name, unique within one response. */
+    name: string;
+}
