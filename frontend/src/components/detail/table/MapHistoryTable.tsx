@@ -120,7 +120,7 @@ const MapHistoryTable: React.FC<{ mapHistory: ServerMapData[]; loading?: boolean
                       }`}
                     >
                       <div className="wrap-break-word max-w-25 sm:max-w-none">
-                        <MindustryText text={item.mapName || ""} />{(hasMapChanged(item, index) ? " ●" : "")}
+                        <MindustryText text={item.mapName || ""} />
                       </div>
                       <div className="text-xs text-dim mt-1 sm:hidden">
                         {formatDateTimeHuman(item.validFrom)}

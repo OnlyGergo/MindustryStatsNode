@@ -124,7 +124,7 @@ const MotdHistoryTable: React.FC<{ motdHistory: ServerMotdData[]; loading?: bool
                       }`}
                     >
                       <div className="wrap-break-word max-w-30 sm:max-w-none">
-                        <MindustryText text={item.serverName || ""} />{(hasNameChanged(item, index) ? " ●" : "")}
+                        <MindustryText text={item.serverName || ""} />
                       </div>
                       <div
                         className="text-xs text-dim mt-1 truncate max-w-30 sm:hidden"
