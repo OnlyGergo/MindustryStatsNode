@@ -3,6 +3,7 @@ import { removeColors } from "../../../util/mindustry.ts";
 import { formatDateTimeHuman } from "../../../util/general.ts";
 import { LoadingSpinner } from "../../LoadingSpinner.tsx";
 import { ServerMotdData } from "../../../../../common/models/serverData.ts";
+import { MindustryText } from "../../MindustryText.tsx";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -123,13 +124,13 @@ const MotdHistoryTable: React.FC<{ motdHistory: ServerMotdData[]; loading?: bool
                       }`}
                     >
                       <div className="wrap-break-word max-w-30 sm:max-w-none">
-                        {String(removeColors(item.serverName) + (hasNameChanged(item, index) ? " ●" : ""))}
+                        <MindustryText text={item.serverName || ""} />{(hasNameChanged(item, index) ? " ●" : "")}
                       </div>
                       <div
                         className="text-xs text-dim mt-1 truncate max-w-30 sm:hidden"
                         title={String(removeColors(item.description))}
                       >
-                        {String(removeColors(item.description))}
+                        <MindustryText text={item.description || ""} />
                       </div>
                     </td>
                     <td

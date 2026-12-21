@@ -4,6 +4,7 @@ import { ServerMapData } from "../../../../../common/models/serverData.ts";
 import { formatDateTimeHuman } from "../../../util/general.ts";
 import { LoadingSpinner } from "../../LoadingSpinner.tsx";
 import { getModeName } from "../../../../../common/Gamemode.ts";
+import { MindustryText } from "../../MindustryText.tsx";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -119,7 +120,7 @@ const MapHistoryTable: React.FC<{ mapHistory: ServerMapData[]; loading?: boolean
                       }`}
                     >
                       <div className="wrap-break-word max-w-25 sm:max-w-none">
-                        {String(removeColors(item.mapName) + (hasMapChanged(item, index) ? " ●" : ""))}
+                        <MindustryText text={item.mapName || ""} />{(hasMapChanged(item, index) ? " ●" : "")}
                       </div>
                       <div className="text-xs text-dim mt-1 sm:hidden">
                         {formatDateTimeHuman(item.validFrom)}
