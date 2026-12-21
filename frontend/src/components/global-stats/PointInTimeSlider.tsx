@@ -33,7 +33,7 @@ export const PointInTimeSlider: React.FC<PointInTimeSliderProps> = ({ timestamps
         {value >= 0 ? new Date(timestamps[value]!).toLocaleString() : "–"}
       </span>
       <button type="button" className="btn text-[11px]" disabled={isLatest} onClick={() => onChange(latest)}>
-        {isLatest ? "Latest" : "Jump to latest"}
+        Latest
       </button>
     </div>
   );
