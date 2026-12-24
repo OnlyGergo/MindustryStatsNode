@@ -166,7 +166,7 @@ const makeGroupComparator = (sortOption: SortOption, direction: SortDirection) =
   };
 
 export const useServerList = (rawServers: ServerListItem[]) => {
-  const { q, sort: sortCriteria, dir: sortDirection, grouped: isGrouped, inactive } = browseRoute.useSearch();
+  const { q, sort: sortCriteria, dir: sortDirection, grouped: isGrouped, inactive, hubs: showHubs } = browseRoute.useSearch();
   const hideInactiveEnabled = !inactive;
   const navigate = useNavigate();
 
@@ -236,6 +236,11 @@ export const useServerList = (rawServers: ServerListItem[]) => {
       });
     }
 
+    // Hubs are only hidden here: network pages and the header counts keep them.
+    if (!showHubs) {
+      filteredServers = filteredServers.filter(server => !server.aggregateExclude);
+    }
+
     // Step 3: Sort (and group) using the selected criteria/direction
     const sortOption = SORT_OPTIONS.find(option => option.key === sortCriteria) ?? SORT_OPTIONS[0];
     const serverComparator = makeServerComparator(sortOption, sortDirection);
@@ -260,10 +265,11 @@ export const useServerList = (rawServers: ServerListItem[]) => {
     } else {
       return { serverGroups: [] as ServerGroupEntry[], flatServers: [...filteredServers].sort(serverComparator) };
     }
-  }, [rawServers, filterTerm, isGrouped, hideInactiveEnabled, sortCriteria, sortDirection]);
+  }, [rawServers, filterTerm, isGrouped, hideInactiveEnabled, showHubs, sortCriteria, sortDirection]);
 
   const toggleGrouping = () => patchSearch({ grouped: !isGrouped });
   const toggleHideInactive = () => patchSearch({ inactive: hideInactiveEnabled });
+  const toggleHubs = () => patchSearch({ hubs: !showHubs });
 
   const handleSortChange = (criteria: SortCriteria, direction?: SortDirection) => {
     if (direction) {
@@ -287,6 +293,7 @@ export const useServerList = (rawServers: ServerListItem[]) => {
     searchTerm,
     isGrouped,
     hideInactiveEnabled,
+    showHubs,
     sortCriteria,
     sortDirection,
 
@@ -294,6 +301,7 @@ export const useServerList = (rawServers: ServerListItem[]) => {
     setSearchTerm,
     toggleGrouping,
     toggleHideInactive,
+    toggleHubs,
     handleSortChange,
 
     // Constants

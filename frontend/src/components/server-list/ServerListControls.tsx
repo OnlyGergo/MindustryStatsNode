@@ -31,6 +31,8 @@ interface ServerListControlsProps {
   onToggleGrouping: () => void;
   hideInactiveEnabled: boolean;
   onToggleHideInactive: () => void;
+  showHubs: boolean;
+  onToggleHubs: () => void;
   sortOptions: SortOption[];
   sortCriteria: SortCriteria;
   sortDirection: SortDirection;
@@ -46,6 +48,8 @@ const ServerListControls: React.FC<ServerListControlsProps> = ({
   onToggleGrouping,
   hideInactiveEnabled,
   onToggleHideInactive,
+  showHubs,
+  onToggleHubs,
   sortOptions,
   sortCriteria,
   sortDirection,
@@ -62,10 +66,12 @@ const ServerListControls: React.FC<ServerListControlsProps> = ({
   const activeCount =
     (isGrouped !== d.grouped ? 1 : 0) +
     (hideInactiveEnabled !== !d.inactive ? 1 : 0) +
+    (showHubs !== d.hubs ? 1 : 0) +
     (sortCriteria !== d.sort || sortDirection !== d.dir ? 1 : 0);
 
   const groupTip = isGrouped ? "Switch to flat list view showing all servers" : "Group servers by their cluster names";
   const inactiveTip = hideInactiveEnabled ? "Show all servers including inactive ones" : "Hide servers offline for more than 7 days";
+  const hubsTip = showHubs ? "Hide hub servers from the list" : "Show hub servers in the list";
 
   const groupButton = (
     <ToggleButton
@@ -83,6 +89,18 @@ const ServerListControls: React.FC<ServerListControlsProps> = ({
       onClick={onToggleHideInactive}
       activeText="Show All"
       inactiveText="Hide Inactive"
+      activeColor="text-acc2 border-bd hover:border-acc2"
+      inactiveColor="text-dim border-bd hover:border-acc"
+      sizeClassName="px-3 py-2 text-sm split:px-1 split:py-[3px] split:text-[11px]"
+      className="w-full"
+    />
+  );
+  const hubsButton = (
+    <ToggleButton
+      isActive={showHubs}
+      onClick={onToggleHubs}
+      activeText="Hide Hubs"
+      inactiveText="Show Hubs"
       activeColor="text-acc2 border-bd hover:border-acc2"
       inactiveColor="text-dim border-bd hover:border-acc"
       sizeClassName="px-3 py-2 text-sm split:px-1 split:py-[3px] split:text-[11px]"
@@ -131,6 +149,7 @@ const ServerListControls: React.FC<ServerListControlsProps> = ({
             <div className="absolute top-full right-0 mt-1 z-50 w-64 max-w-[calc(100vw-1.5rem)] p-2 space-y-2 bg-surf border border-bd rounded-ui shadow-xl">
               {groupButton}
               {inactiveButton}
+              {hubsButton}
               {sortDropdown}
             </div>
           )}
@@ -139,15 +158,17 @@ const ServerListControls: React.FC<ServerListControlsProps> = ({
         <CollapseToggle collapsed={collapsed} onClick={onToggleCollapse} className="hidden split:flex" />
       </div>
 
-      {/* Row 2 (desktop): three controls fit one row down to a ~373px panel (the desktop
-          floor is 384px); narrower than that the row wraps and the sort
-          control takes a full-width second row, rather than truncating. */}
+      {/* Row 2 (desktop): the controls wrap rather than truncate (two per row in the
+          320px panel). */}
       <div className="hidden split:flex flex-wrap items-center gap-1.5">
         <Tooltip content={groupTip} position="top" delay={300} className="flex-1 basis-27 min-w-0">
           {groupButton}
         </Tooltip>
         <Tooltip content={inactiveTip} position="top" delay={300} className="flex-1 basis-27 min-w-0">
           {inactiveButton}
+        </Tooltip>
+        <Tooltip content={hubsTip} position="top" delay={300} className="flex-1 basis-27 min-w-0">
+          {hubsButton}
         </Tooltip>
         <div className="flex-1 basis-27 min-w-0">{sortDropdown}</div>
       </div>
