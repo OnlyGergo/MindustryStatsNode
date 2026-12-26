@@ -226,6 +226,37 @@ func (r *Repository) BulkUpdateCountryCodes(ctx context.Context, updates []Count
 	return err
 }
 
+// LocationUpdate pairs a server with the coordinates its address resolved to.
+type LocationUpdate struct {
+	ServerID  int     `json:"server_id"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+// BulkUpdateLocations writes servers.latitude/longitude for the servers that
+// answered, skipping rows that have not moved so a steady server costs no write.
+func (r *Repository) BulkUpdateLocations(ctx context.Context, updates []LocationUpdate) error {
+	if len(updates) == 0 {
+		return nil
+	}
+
+	payload, err := toJSON(updates)
+	if err != nil {
+		return &OperationError{Operation: "bulkUpdateLocations", Err: err}
+	}
+
+	_, err = r.exec(ctx, r.pool, "bulkUpdateLocations", `
+		UPDATE servers s
+		SET latitude  = x.latitude,
+		    longitude = x.longitude
+		FROM jsonb_to_recordset($1::jsonb) AS x(server_id int, latitude float8, longitude float8)
+		WHERE s.id = x.server_id
+		  AND (s.latitude IS DISTINCT FROM x.latitude
+		       OR s.longitude IS DISTINCT FROM x.longitude)
+	`, payload)
+	return err
+}
+
 // ResolvedIPUpdate pairs a server with the IPv4 address and port its query
 // reached; the port differs from servers.port only through an SRV record.
 type ResolvedIPUpdate struct {

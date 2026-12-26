@@ -90,6 +90,8 @@ func run() error {
 
 	geo := geoip.New(cfg.GeoIP.Path)
 	defer geo.Close()
+	city := geoip.New(cfg.GeoIP.CityPath)
+	defer city.Close()
 
 	repo := repository.New(pool, cfg.DryRun)
 
@@ -97,8 +99,8 @@ func run() error {
 	// processor slows the pollers down instead of growing without limit.
 	rawData := make(chan collector.RawServerData, cfg.Collector.RawQueueCapacity)
 
-	discoveryService := discovery.New(cfg.Discovery, repo, geo)
-	collectorService := collector.New(cfg.Collector, repo, poller.New(cfg.Collector.MindustryTimeout, geo), rawData)
+	discoveryService := discovery.New(cfg.Discovery, repo, geo, city)
+	collectorService := collector.New(cfg.Collector, repo, poller.New(cfg.Collector.MindustryTimeout, geo, city), rawData)
 	processorService := processor.New(cfg.Processor, repo, rawData)
 	peaksService := peaks.New(cfg.Peaks, repo)
 

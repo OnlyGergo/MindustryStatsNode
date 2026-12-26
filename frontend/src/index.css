@@ -258,3 +258,21 @@ body {
   .wr-rise, .wr-pop, .wr-fade, .wr-grow-y, .wr-grow-x, .wr-glow { animation: none; }
   .wr-progress { animation: none; transform: none; }
 }
+
+/* Locations map (components/locations): Leaflet's own chrome in theme tokens.
+   .osm-map in front outranks leaflet.css whichever loads first. */
+.osm-map.leaflet-container { background: var(--bg); font: inherit; color: var(--tx); }
+.osm-map .leaflet-bar { border: 1px solid var(--bd); box-shadow: none; }
+.osm-map .leaflet-bar a { background: var(--surf); color: var(--tx); border-color: var(--bd); }
+.osm-map .leaflet-bar a:hover { background: var(--surf2); }
+.osm-map .leaflet-bar a.leaflet-disabled { background: var(--surf); color: var(--dim); }
+.osm-map.leaflet-container .leaflet-control-attribution { background: color-mix(in srgb, var(--bg) 80%, transparent); color: var(--dim); }
+.osm-map.leaflet-container .leaflet-control-attribution a { color: var(--tx); }
+.osm-map .leaflet-popup-content-wrapper,
+.osm-map .leaflet-popup-tip { background: var(--surf); color: var(--tx); border: 1px solid var(--bd); }
+.osm-map .leaflet-popup-content-wrapper { border-radius: var(--radius-ui); }
+.osm-map .leaflet-popup-content { margin: 10px 12px; font-size: 13px; line-height: 1.4; }
+.osm-map .leaflet-popup-close-button { color: var(--dim); }
+.map-dot { fill: var(--acc); fill-opacity: .85; stroke: var(--bg); stroke-width: 1.5; }
+.map-dot:hover { fill: var(--tx); }
+.map-dot-offline { fill: var(--dim); }

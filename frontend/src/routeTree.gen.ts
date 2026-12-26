@@ -16,6 +16,7 @@ import { Route as BrowseGlobalRouteImport } from './routes/_browse/global'
 import { Route as BrowseHistoryRouteImport } from './routes/_browse/history'
 import { Route as BrowseInactiveRouteImport } from './routes/_browse/inactive'
 import { Route as BrowseLeaderboardRouteImport } from './routes/_browse/leaderboard'
+import { Route as BrowseLocationsRouteImport } from './routes/_browse/locations'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminHubsRouteImport } from './routes/admin/hubs'
 import { Route as AdminImagesRouteImport } from './routes/admin/images'
@@ -60,6 +61,11 @@ const BrowseInactiveRoute = BrowseInactiveRouteImport.update({
 const BrowseLeaderboardRoute = BrowseLeaderboardRouteImport.update({
   id: '/leaderboard',
   path: '/leaderboard',
+  getParentRoute: () => BrowseRoute,
+} as any)
+const BrowseLocationsRoute = BrowseLocationsRouteImport.update({
+  id: '/locations',
+  path: '/locations',
   getParentRoute: () => BrowseRoute,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -125,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/history': typeof BrowseHistoryRoute
   '/inactive': typeof BrowseInactiveRoute
   '/leaderboard': typeof BrowseLeaderboardRoute
+  '/locations': typeof BrowseLocationsRoute
   '/admin/hubs': typeof AdminHubsRoute
   '/admin/images': typeof AdminImagesRoute
   '/admin/merges': typeof AdminMergesRoute
@@ -141,6 +148,7 @@ export interface FileRoutesByTo {
   '/history': typeof BrowseHistoryRoute
   '/inactive': typeof BrowseInactiveRoute
   '/leaderboard': typeof BrowseLeaderboardRoute
+  '/locations': typeof BrowseLocationsRoute
   '/admin/hubs': typeof AdminHubsRoute
   '/admin/images': typeof AdminImagesRoute
   '/admin/merges': typeof AdminMergesRoute
@@ -162,6 +170,7 @@ export interface FileRoutesById {
   '/_browse/history': typeof BrowseHistoryRoute
   '/_browse/inactive': typeof BrowseInactiveRoute
   '/_browse/leaderboard': typeof BrowseLeaderboardRoute
+  '/_browse/locations': typeof BrowseLocationsRoute
   '/admin/hubs': typeof AdminHubsRoute
   '/admin/images': typeof AdminImagesRoute
   '/admin/merges': typeof AdminMergesRoute
@@ -184,6 +193,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/inactive'
     | '/leaderboard'
+    | '/locations'
     | '/admin/hubs'
     | '/admin/images'
     | '/admin/merges'
@@ -200,6 +210,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/inactive'
     | '/leaderboard'
+    | '/locations'
     | '/admin/hubs'
     | '/admin/images'
     | '/admin/merges'
@@ -220,6 +231,7 @@ export interface FileRouteTypes {
     | '/_browse/history'
     | '/_browse/inactive'
     | '/_browse/leaderboard'
+    | '/_browse/locations'
     | '/admin/hubs'
     | '/admin/images'
     | '/admin/merges'
@@ -288,6 +300,13 @@ declare module '@tanstack/react-router' {
       path: '/leaderboard'
       fullPath: '/leaderboard'
       preLoaderRoute: typeof BrowseLeaderboardRouteImport
+      parentRoute: typeof BrowseRoute
+    }
+    '/_browse/locations': {
+      id: '/_browse/locations'
+      path: '/locations'
+      fullPath: '/locations'
+      preLoaderRoute: typeof BrowseLocationsRouteImport
       parentRoute: typeof BrowseRoute
     }
     '/admin/': {
@@ -389,6 +408,7 @@ interface BrowseRouteChildren {
   BrowseHistoryRoute: typeof BrowseHistoryRoute
   BrowseInactiveRoute: typeof BrowseInactiveRoute
   BrowseLeaderboardRoute: typeof BrowseLeaderboardRoute
+  BrowseLocationsRoute: typeof BrowseLocationsRoute
   BrowseIndexRoute: typeof BrowseIndexRoute
   BrowseNetworkNetworkIdRoute: typeof BrowseNetworkNetworkIdRoute
   BrowseServerServerIdRoute: typeof BrowseServerServerIdRoute
@@ -400,6 +420,7 @@ const BrowseRouteChildren: BrowseRouteChildren = {
   BrowseHistoryRoute: BrowseHistoryRoute,
   BrowseInactiveRoute: BrowseInactiveRoute,
   BrowseLeaderboardRoute: BrowseLeaderboardRoute,
+  BrowseLocationsRoute: BrowseLocationsRoute,
   BrowseIndexRoute: BrowseIndexRoute,
   BrowseNetworkNetworkIdRoute: BrowseNetworkNetworkIdRoute,
   BrowseServerServerIdRoute: BrowseServerServerIdRoute,

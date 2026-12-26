@@ -37,7 +37,7 @@ func buildPacket(serverName, mapName string, players, wave, version int32, versi
 func testPoller(t *testing.T) *Poller {
 	t.Helper()
 	// No mmdb on a test machine: lookups return "" rather than failing.
-	return New(500*time.Millisecond, geoip.New(t.TempDir()+"/missing.mmdb"))
+	return New(500*time.Millisecond, geoip.New(t.TempDir()+"/missing.mmdb"), geoip.New(t.TempDir()+"/missing.mmdb"))
 }
 
 func TestDecode(t *testing.T) {
@@ -151,7 +151,7 @@ func TestQueryTimeoutIsNotAnError(t *testing.T) {
 	port := conn.LocalAddr().(*net.UDPAddr).Port
 	conn.Close()
 
-	p := New(100*time.Millisecond, geoip.New(t.TempDir()+"/missing.mmdb"))
+	p := New(100*time.Millisecond, geoip.New(t.TempDir()+"/missing.mmdb"), geoip.New(t.TempDir()+"/missing.mmdb"))
 
 	data, err := p.Query(context.Background(), "127.0.0.1", port, "server:data:2")
 	if err != nil {

@@ -95,9 +95,11 @@ type PeaksConfig struct {
 }
 
 type GeoIPConfig struct {
-	// Path is the .mmdb file, refreshed out of band by whatever updates it.
+	// Path is the country .mmdb file, refreshed out of band by whatever updates it.
 	Path string
-	// ReloadInterval re-opens the file so an external refresh is picked up.
+	// CityPath is the city .mmdb file, used only for coordinates.
+	CityPath string
+	// ReloadInterval re-opens the files so an external refresh is picked up.
 	// Discovery also reopens it at the end of every cycle.
 	ReloadInterval time.Duration
 }
@@ -169,6 +171,7 @@ func Load() (Config, error) {
 		},
 		GeoIP: GeoIPConfig{
 			Path:           str("GEOIP_MMDB_PATH", "./geoip/country.mmdb"),
+			CityPath:       str("GEOIP_CITY_MMDB_PATH", "./geoip/city.mmdb"),
 			ReloadInterval: msVal("GEOIP_RELOAD_INTERVAL_MS", 86_400_000),
 		},
 

@@ -41,12 +41,12 @@ type serverListElement struct {
 type Discovery struct {
 	cfg    config.DiscoveryConfig
 	repo   *repository.Repository
-	geo    *geoip.Lookup
+	geo    []*geoip.Lookup
 	client *http.Client
 	log    *slog.Logger
 }
 
-func New(cfg config.DiscoveryConfig, repo *repository.Repository, geo *geoip.Lookup) *Discovery {
+func New(cfg config.DiscoveryConfig, repo *repository.Repository, geo ...*geoip.Lookup) *Discovery {
 	return &Discovery{
 		cfg:    cfg,
 		repo:   repo,
@@ -143,10 +143,12 @@ func (d *Discovery) RefreshServerList(ctx context.Context) error {
 		return err
 	}
 
-	// The mmdb file is refreshed externally; re-opening it here is what picks
-	// that up without a restart.
-	if err := d.geo.Reload(); err != nil {
-		d.log.Warn("Failed to reload geoip database", "err", err)
+	// The mmdb files are refreshed externally; re-opening them here is what
+	// picks that up without a restart.
+	for _, geo := range d.geo {
+		if err := geo.Reload(); err != nil {
+			d.log.Warn("Failed to reload geoip database", "err", err)
+		}
 	}
 
 	d.log.Info("Server list refresh complete",

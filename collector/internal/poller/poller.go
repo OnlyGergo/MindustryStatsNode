@@ -42,6 +42,8 @@ type ServerData struct {
 	ModeName    string
 	Online      bool
 	CountryCode string
+	// Location is where the city database puts ResolvedIP, nil when unknown.
+	Location *geoip.Coordinates
 	// ResolvedIP is the IPv4 address the query actually reached, so an IP row
 	// and a domain row of one server can be matched up (servers.resolved_ip).
 	ResolvedIP netip.Addr
@@ -50,11 +52,12 @@ type ServerData struct {
 	ResolvedPort int
 }
 
-// Poller holds the query timeout and the geoip database; it is safe for
+// Poller holds the query timeout and the geoip databases; it is safe for
 // concurrent use by the collector's workers.
 type Poller struct {
 	timeout  time.Duration
 	geo      *geoip.Lookup
+	city     *geoip.Lookup
 	log      *slog.Logger
 	resolver *net.Resolver
 
@@ -66,10 +69,11 @@ type Poller struct {
 	srv srvCache
 }
 
-func New(timeout time.Duration, geo *geoip.Lookup) *Poller {
+func New(timeout time.Duration, geo, city *geoip.Lookup) *Poller {
 	return &Poller{
 		timeout:       timeout,
 		geo:           geo,
+		city:          city,
 		log:           logging.New("Mindustry Service"),
 		resolver:      net.DefaultResolver,
 		failedServers: make(map[string]struct{}),
@@ -276,6 +280,7 @@ func (p *Poller) decode(buf []byte, host string, port, ping int, addr netip.Addr
 		ModeName:    DecodeGamemode(rawModeName, int(mode)),
 		Online:      true,
 		CountryCode: p.geo.Country(addr),
+		Location:    p.city.Location(addr),
 		ResolvedIP:  addr,
 	}, nil
 }

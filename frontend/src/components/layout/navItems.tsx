@@ -4,7 +4,7 @@ import { useAuth } from "../../context/AuthContext.tsx";
 import { AuthMe } from "../../../../common/models/auth";
 
 export interface NavItem {
-  to: "/inactive" | "/history" | "/global" | "/leaderboard" | "/admin";
+  to: "/inactive" | "/history" | "/locations" | "/global" | "/leaderboard" | "/admin";
   label: string;
   /** Shorter label for the mobile dock. */
   dockLabel?: string;
@@ -64,6 +64,12 @@ export const navItems: NavItem[] = [
     label: "Serverlist Updates",
     more: true,
     icon: <Ico d={<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>} />,
+  },
+  {
+    to: "/locations",
+    label: "Locations",
+    more: true,
+    icon: <Ico d={<><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z" /><circle cx="12" cy="10" r="2.5" /></>} />,
   },
   {
     to: "/inactive",

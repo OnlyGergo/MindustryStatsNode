@@ -551,6 +551,26 @@ func TestBulkUpdateLastSeenAndCountryCodes(t *testing.T) {
 	}
 }
 
+func TestBulkUpdateLocations(t *testing.T) {
+	repo, pool := newTestRepo(t)
+	ctx := context.Background()
+
+	seedServers(t, repo, repository.ServerInput{Name: "N", Host: "a.example.com", Port: 6567})
+	id := serverID(t, pool, "a.example.com", 6567)
+
+	if err := repo.BulkUpdateLocations(ctx, []repository.LocationUpdate{
+		{ServerID: id, Latitude: 50.1155, Longitude: 8.6842},
+	}); err != nil {
+		t.Fatalf("BulkUpdateLocations: %v", err)
+	}
+	if got := scalar[*float64](t, pool, `SELECT latitude FROM servers WHERE id = $1`, id); got == nil || *got != 50.1155 {
+		t.Errorf("latitude = %v, want 50.1155", got)
+	}
+	if got := scalar[*float64](t, pool, `SELECT longitude FROM servers WHERE id = $1`, id); got == nil || *got != 8.6842 {
+		t.Errorf("longitude = %v, want 8.6842", got)
+	}
+}
+
 func TestGetServersReturnsGroupNames(t *testing.T) {
 	repo, pool := newTestRepo(t)
 	ctx := context.Background()

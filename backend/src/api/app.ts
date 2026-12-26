@@ -14,6 +14,7 @@ import { adminRoutes } from './routes/admin.js';
 import { ownerRoutes } from './routes/owner.js';
 import { uploadRoutes } from './routes/uploads.js';
 import { timelineRoutes } from './routes/timeline.js';
+import { locationRoutes } from './routes/locations.js';
 
 const logger = createLogger('Api');
 
@@ -47,6 +48,7 @@ export const api = new Elysia({ name: 'api' })
   .use(adminRoutes)
   .use(ownerRoutes)
   .use(uploadRoutes)
-  .use(timelineRoutes);
+  .use(timelineRoutes)
+  .use(locationRoutes);
 
 export type Api = typeof api;
