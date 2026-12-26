@@ -18,15 +18,15 @@ go build -o collector ./cmd/collector
 ./collector
 ```
 
-Run it from the repository root (or set `MIGRATIONS_DIR`) so it finds
-`backend/migrations`, and give it the same `.env` the backend uses — `.env`,
-`backend/.env` and `../backend/.env` are all read, and `ENV_FILE` overrides
-that search.
+Run it from `collector/` (or set `MIGRATIONS_DIR`) so it finds `migrations`.
+
+The container image (`docker build collector`) needs no env file. For local runs
+`.env`, `backend/.env` and `../backend/.env` are still read if present, and
+`ENV_FILE` overrides that search.
 
 ## Configuration
 
-Same variable names the TypeScript services read, so a deployment keeps its
-existing `.env`.
+Same variable names the TypeScript services read, set as environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|

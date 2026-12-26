@@ -1,0 +1,11 @@
+# Context for backend/Dockerfile.
+.git
+.github
+**/node_modules
+**/dist
+**/logs
+**/uploads
+**/.env
+**/.env.*
+collector
+common/version_build.ts

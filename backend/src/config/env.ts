@@ -56,7 +56,11 @@ const envSchema = z.object({
     }
 });
 
-const parsedEnv = envSchema.safeParse(process.env);
+// Compose renders an unset `${VAR}` as an empty string, which has to mean
+// "not set" or the optional URL/secret fields fail validation.
+const setVariables = Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== ''));
+
+const parsedEnv = envSchema.safeParse(setVariables);
 
 if (!parsedEnv.success) {
     console.error('Invalid environment variables:', parsedEnv.error.format());
