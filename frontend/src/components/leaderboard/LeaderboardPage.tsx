@@ -59,7 +59,7 @@ const MapName: React.FC<{ row: MapRow }> = ({ row }) => (
 
 const mapColumns: Column<MapRow>[] = [
   { header: "Map", cell: (r) => <MapName row={r} /> },
-  { header: "Servers", cell: (r) => formatInt(r.servers), align: "right" },
+  { header: "Servers", cell: (r) => formatInt(r.servers), align: "right", minor: true },
   { header: "Player-hours", cell: (r) => formatHours(r.playerHours), align: "right" },
 ];
 
@@ -181,7 +181,7 @@ const LeaderboardPage: React.FC<{ report: LeaderboardReport; window: Leaderboard
                     </Link>
                   ),
                 },
-                { header: "Servers", cell: (r) => formatInt(r.servers), align: "right" },
+                { header: "Servers", cell: (r) => formatInt(r.servers), align: "right", minor: true },
                 { header: "Player-hours", cell: (r) => formatHours(r.playerHours), align: "right" },
                 { header: "Change", cell: (r) => <Delta delta={r.playerHours - r.prevPlayerHours} />, align: "right" },
               ]}
@@ -207,7 +207,7 @@ const LeaderboardPage: React.FC<{ report: LeaderboardReport; window: Leaderboard
               columns={[
                 { header: "Server", cell: (r) => <ServerName server={r} /> },
                 { header: "Peak", cell: (r) => `${formatInt(r.peak)} players`, align: "right" },
-                { header: "When", cell: (r) => formatUtcDateTime(r.peakAt), align: "right" },
+                { header: "When", cell: (r) => <span className="whitespace-normal">{formatUtcDateTime(r.peakAt)}</span>, align: "right" },
               ]}
             />
           </Section>
@@ -248,7 +248,7 @@ const LeaderboardPage: React.FC<{ report: LeaderboardReport; window: Leaderboard
                     </span>
                   ),
                 },
-                { header: "Servers", cell: (r) => formatInt(r.servers), align: "right" },
+                { header: "Servers", cell: (r) => formatInt(r.servers), align: "right", minor: true },
                 { header: "Player-hours", cell: (r) => formatHours(r.playerHours), align: "right" },
                 { header: "Change", cell: (r) => <Delta delta={r.playerHours - r.prevPlayerHours} />, align: "right" },
               ]}

@@ -57,7 +57,7 @@ export const SeriesPicker: React.FC<SeriesPickerProps> = ({ items, values, suffi
                 </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1 max-h-65 lg:max-h-none">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1 max-h-65 @3xl:max-h-none">
                 {filtered.length === 0 ? (
                     <div className="text-center text-xs text-dim py-6">No matching {noun} found</div>
                 ) : (

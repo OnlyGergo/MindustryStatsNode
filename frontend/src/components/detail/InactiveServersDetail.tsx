@@ -4,6 +4,14 @@ import { useInactiveServersData } from "../../hooks/useInactiveServersData.ts";
 import { useNavigate } from "@tanstack/react-router";
 import Panel from "../ui/Panel.tsx";
 import PageHead from "../ui/PageHead.tsx";
+import type { InactiveServerInfo } from "../../../../common/models/RepositoryTypes.ts";
+
+const ServerLists: React.FC<{ lists: InactiveServerInfo["serverLists"] }> = ({ lists }) =>
+  lists.length > 0 ? (
+    lists.map((list) => <span key={list.id} className="tag">{list.display_name}</span>)
+  ) : (
+    <span className="text-xs text-dim">Unknown</span>
+  );
 
 const InactiveServersDetail: React.FC = () => {
   const { inactiveServers, stats, loading, error } = useInactiveServersData();
@@ -60,34 +68,33 @@ const InactiveServersDetail: React.FC = () => {
           {inactiveServers.length === 0 ? (
             <p className="text-dim text-center py-6">No inactive servers found</p>
           ) : (
-            <div className="overflow-x-auto -mx-3">
+            <div className="overflow-x-auto -mx-3 @container">
               <table className="w-full text-[13px]">
                 <thead>
                   <tr className="label-caps text-left">
                     <th className="px-3 pb-1.5 font-normal">Group</th>
                     <th className="px-3 pb-1.5 font-normal">Last seen</th>
-                    <th className="px-3 pb-1.5 font-normal">Server lists</th>
+                    <th className="px-3 pb-1.5 font-normal hidden @xl:table-cell">Server lists</th>
                     <th className="px-3 pb-1.5" />
                   </tr>
                 </thead>
                 <tbody>
                   {inactiveServers.map((server) => (
                     <tr key={server.id} className="border-t border-bd hover:bg-surf2 transition-colors">
-                      <td className="px-3 py-1.5 font-semibold text-tx">{server.group_name}</td>
+                      <td className="px-3 py-1.5 font-semibold text-tx">
+                        {server.group_name}
+                        <div className="flex flex-wrap gap-1 mt-1 font-normal @xl:hidden">
+                          <ServerLists lists={server.serverLists} />
+                        </div>
+                      </td>
                       <td className="px-3 py-1.5 text-xs text-dim whitespace-nowrap">{formatDate(server.lastSeen)}</td>
-                      <td className="px-3 py-1.5">
+                      <td className="px-3 py-1.5 hidden @xl:table-cell">
                         <div className="flex flex-wrap gap-1">
-                          {server.serverLists.length > 0 ? (
-                            server.serverLists.map((list) => (
-                              <span key={list.id} className="tag">{list.display_name}</span>
-                            ))
-                          ) : (
-                            <span className="text-xs text-dim">Unknown</span>
-                          )}
+                          <ServerLists lists={server.serverLists} />
                         </div>
                       </td>
                       <td className="px-3 py-1.5">
-                        <div className="flex gap-1.5 justify-end">
+                        <div className="flex flex-col @xl:flex-row gap-1.5 justify-end">
                           <CopyButton text={`${server.host}:${server.port}`} className="btn-acc" />
                           <button onClick={() => navigator({ to: `/server/${server.id}` })} className="btn">
                             View

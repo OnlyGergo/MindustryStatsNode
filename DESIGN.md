@@ -139,6 +139,7 @@ Anything else stays a plain element with macro classes.
 - **Pages:** `page` → `PageHead` → optional chip line → `StatStrip` → `panel-row`s of `Panel`s.
   - Pick panel sizes so a row reads well at about 1100px. Wrapping takes care of the rest.
   - Never use a fixed `grid-cols-N` for a data-driven number of boxes. That is what left blank cells before.
+  - Inside a panel, pick table columns and side-by-side splits with **container queries** (`@container` on the wrapper, `@sm:`/`@xl:` on the cells), not `sm:`/`lg:`. The sidebar takes 320px and panels share rows, so on a square ~1080px screen a table's box is only about 330px wide. `RankTable` columns marked `minor` drop out in a narrow box.
   - For stat tiles, use `StatStrip`: any number of cells fills its rows.
 - **Stars:** compact list star 12px, display 12–14px, picker 16–22px.
 
