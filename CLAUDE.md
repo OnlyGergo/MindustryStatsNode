@@ -136,6 +136,11 @@ Uploads (`uploaded_images`) are PNG/JPEG/WebP only, never SVG. The format is sni
 
 The frontend applies it as theme tokens (`--acc` + derived `--onacc`, translucent `--surf`/`--surf2`/`--sidebg` under an image) on `<body>` with `data-theme` (`util/customisation.ts`, which re-validates the colour and the `/uploads/<uuid>` URL before they reach a style attribute, and `hooks/useBodyCustomisations.ts`); see DESIGN.md.
 
+## Health + database outages
+- `GET /api/health` (`backend/src/api/routes/health.ts`) checks the server and both DB connections; `collector healthcheck` (`collector/internal/health`) checks that the newest `server_current` row is recent. Both are the images' `HEALTHCHECK`.
+- When `BulkSaveServerStats` fails, the processor saves the raw poll results to SQLite (`collector/internal/fallback`, `FALLBACK_DB_PATH`), and `CollectServers` keeps polling the last known server list. `collector resubmit-fallback` (`collector/internal/processor/resubmit.go`) derives the rows from them again; it is manual only, and never touches "current" values or the MOTD/map history.
+- One-off collector commands are entries in `commands` in `collector/cmd/collector/main.go`, implemented in `commands.go`; the service itself is `run.go`.
+
 ## Notable Design Decisions
 
 The app is a monorepo, for simplicity.

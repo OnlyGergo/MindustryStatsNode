@@ -123,6 +123,15 @@ type Config struct {
 	GeoIP     GeoIPConfig
 	Peaks     PeaksConfig
 
+	// FallbackPath is FALLBACK_DB_PATH: the SQLite file that keeps samples
+	// Postgres refused; "off" disables it.
+	FallbackPath string
+
+	// HealthMaxAge is HEALTH_MAX_AGE_MS: how old the newest inserted sample may
+	// be before `collector healthcheck` fails.  Defaults to three collection
+	// intervals.
+	HealthMaxAge time.Duration
+
 	// DryRun runs every loop and every read, but skips the statements that would
 	// change data, logging what they would have written instead.  This is
 	// migration step 8's validation pass.
@@ -134,11 +143,13 @@ type Config struct {
 func Load() (Config, error) {
 	loadEnvFiles()
 
+	collectionIntervalMs := intVal("DATA_COLLECTION_INTERVAL_MS", 300_000)
+
 	cfg := Config{
 		NodeEnv:  str("NODE_ENV", "development"),
 		LogLevel: str("LOG_LEVEL", "info"),
 
-		LogDir:             logDir(),
+		LogDir:             pathOrOff("LOG_DIR", "./logs"),
 		LogRetainDays:      intVal("LOG_RETAIN_DAYS", 7),
 		LogErrorRetainDays: intVal("LOG_ERROR_RETAIN_DAYS", 14),
 
@@ -161,7 +172,7 @@ func Load() (Config, error) {
 		Collector: CollectorConfig{
 			Concurrency:              intVal("COLLECTION_CONCURRENCY", defaultConcurrency()),
 			MindustryTimeout:         msVal("MINDUSTRY_TIMEOUT_MS", 1_000),
-			DataCollectionInterval:   msVal("DATA_COLLECTION_INTERVAL_MS", 300_000),
+			DataCollectionInterval:   time.Duration(collectionIntervalMs) * time.Millisecond,
 			ServerCollectionInterval: msVal("SERVER_COLLECTION_INTERVAL_MS", 1_000),
 			FullCollectionInterval:   msVal("FULL_COLLECTION_INTERVAL_MS", 86_400_000),
 			RawQueueCapacity:         intVal("RAW_QUEUE_CAPACITY", 100_000),
@@ -180,6 +191,9 @@ func Load() (Config, error) {
 			Lookback:        msVal("NETWORK_PEAKS_LOOKBACK_MS", 10_800_000),
 			RebuildInterval: msVal("NETWORK_PEAKS_REBUILD_INTERVAL_MS", 86_400_000),
 		},
+
+		FallbackPath: pathOrOff("FALLBACK_DB_PATH", "./data/fallback.db"),
+		HealthMaxAge: msVal("HEALTH_MAX_AGE_MS", 3*collectionIntervalMs),
 
 		DryRun: boolVal("DRY_RUN", false),
 	}
@@ -207,6 +221,7 @@ func (c Config) validate() error {
 		"NETWORK_PEAKS_REFRESH_INTERVAL_MS": c.Peaks.RefreshInterval,
 		"NETWORK_PEAKS_LOOKBACK_MS":         c.Peaks.Lookback,
 		"NETWORK_PEAKS_REBUILD_INTERVAL_MS": c.Peaks.RebuildInterval,
+		"HEALTH_MAX_AGE_MS":                 c.HealthMaxAge,
 	} {
 		if d <= 0 {
 			return fmt.Errorf("%s must be positive, got %s", name, d)
@@ -215,14 +230,14 @@ func (c Config) validate() error {
 	return nil
 }
 
-// logDir returns LOG_DIR (default ./logs); "off" or "none" yields "" (disabled).
-func logDir() string {
-	dir := str("LOG_DIR", "./logs")
-	switch strings.ToLower(dir) {
+// pathOrOff reads a path; "off" or "none" yields "" (disabled).
+func pathOrOff(key, fallback string) string {
+	path := str(key, fallback)
+	switch strings.ToLower(path) {
 	case "off", "none", "false":
 		return ""
 	}
-	return dir
+	return path
 }
 
 // getDefaultConcurrency() from index.ts.

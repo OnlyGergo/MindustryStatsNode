@@ -43,9 +43,14 @@ func CacheKey(serverID int) string {
 	return fmt.Sprintf("server:data:%d", serverID)
 }
 
+// serverSource is the one repository read the collector needs.
+type serverSource interface {
+	GetServers(ctx context.Context, all bool) ([]repository.ServerRecord, error)
+}
+
 type Collector struct {
 	cfg    config.CollectorConfig
-	repo   *repository.Repository
+	repo   serverSource
 	poller *poller.Poller
 	out    chan<- RawServerData
 	log    *slog.Logger
@@ -56,9 +61,12 @@ type Collector struct {
 	// lastFullSweep is when CollectServers last polled every live member of
 	// merged families; only Run's goroutine touches it.
 	lastFullSweep time.Time
+	// lastServers is the last list read from the database, polled again while
+	// the database is unreachable so those samples can go to the fallback file.
+	lastServers []repository.ServerRecord
 }
 
-func New(cfg config.CollectorConfig, repo *repository.Repository, p *poller.Poller, out chan<- RawServerData) *Collector {
+func New(cfg config.CollectorConfig, repo serverSource, p *poller.Poller, out chan<- RawServerData) *Collector {
 	return &Collector{
 		cfg:     cfg,
 		repo:    repo,
@@ -132,11 +140,17 @@ func (c *Collector) CollectServers(ctx context.Context) error {
 	now := time.Now()
 	full := fullSweepDue(c.lastFullSweep, now, c.cfg.FullCollectionInterval)
 	servers, err := c.repo.GetServers(ctx, full)
-	if err != nil {
+	switch {
+	case err == nil:
+		c.lastServers = servers
+		if full {
+			c.lastFullSweep = now
+		}
+	case ctx.Err() == nil && len(c.lastServers) > 0:
+		c.log.Error("Could not read the server list; polling the last known one", "servers", len(c.lastServers), "err", err)
+		servers, full = c.lastServers, false
+	default:
 		return err
-	}
-	if full {
-		c.lastFullSweep = now
 	}
 
 	for _, server := range servers {

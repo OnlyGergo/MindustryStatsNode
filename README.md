@@ -34,10 +34,11 @@ bun run start    # run the backend against that build
 # Deployment
 Two images are published to GitHub's registry, both tagged with semver:
 - `ghcr.io/onlygergo/mindustrystatsnode-app`: the API and website (port 3000; volumes `/app/uploads`, `/app/logs`)
-- `ghcr.io/onlygergo/mindustrystatsnode-collector`: polling and database migrations (volumes `/app/geoip`, `/app/logs`)
+- `ghcr.io/onlygergo/mindustrystatsnode-collector`: polling and database migrations (volumes `/app/geoip`, `/app/logs`, `/app/data`)
 
 Stable releases are tagged `X.Y.Z`, `X.Y`, `X` and `latest`; release candidates from `staging` are tagged `X.Y.Z-rc.N` and `staging`.
 Both are configured through environment variables alone, so set them in your compose file (or in a `.env` beside it for Compose to substitute). `backend/.env.example` and `collector/.env.example` list them.
+Both images have a health check: the app's asks `GET /api/health` (server up, database reachable), the collector's fails once no sample has been inserted for a while. Polls the database refuses are kept in `/app/data`, so mount it; see `collector/README.md` for getting them back in.
 Containers run as uid 1000, so bind-mounted folders need to be writable by it.
 
 Releasing: release-please keeps a release PR open on `master` and on `staging`; merging it tags the version and builds the images.

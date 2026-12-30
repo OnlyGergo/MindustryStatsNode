@@ -8,6 +8,7 @@ package processor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/collector"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/config"
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/fallback"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/logging"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/repository"
 )
@@ -24,19 +26,27 @@ import (
 // cannot hold the process open.
 const flushTimeout = 15 * time.Second
 
+// fallbackTimeout bounds the SQLite write that follows a failed stats write.
+const fallbackTimeout = 10 * time.Second
+
 type Processor struct {
 	cfg  config.ProcessorConfig
 	repo *repository.Repository
 	in   <-chan collector.RawServerData
 	log  *slog.Logger
+
+	// fallback keeps samples Postgres refused; nil when disabled.
+	fallback *fallback.Store
 }
 
-func New(cfg config.ProcessorConfig, repo *repository.Repository, in <-chan collector.RawServerData) *Processor {
+func New(cfg config.ProcessorConfig, repo *repository.Repository, in <-chan collector.RawServerData, store *fallback.Store) *Processor {
 	return &Processor{
 		cfg:  cfg,
 		repo: repo,
 		in:   in,
 		log:  logging.New("ServerProcessor"),
+
+		fallback: store,
 	}
 }
 
@@ -281,9 +291,9 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 	}
 
 	if err := p.repo.BulkSaveServerStats(ctx, statsToInsert); err != nil {
-		// This is the lossy one: the samples are only held in the batch, so a
+		// The samples are only held in the batch, so without the fallback file a
 		// failure here discards this cycle's player history outright.  Say how
-		// much was lost, for which servers, and exactly why.
+		// much failed, for which servers, and exactly why.
 		servers := make(map[int]struct{}, len(statsToInsert))
 		ids := make([]int, 0, len(statsToInsert))
 		for _, stat := range statsToInsert {
@@ -293,7 +303,12 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 			servers[stat.ServerID] = struct{}{}
 			ids = append(ids, stat.ServerID)
 		}
-		p.log.Error("Player stats write failed - sample(s) were lost",
+		outcome := "sample(s) were kept in the fallback database"
+		if fallbackErr := p.saveFallback(ctx, raws); fallbackErr != nil {
+			p.log.Error("Fallback write failed", "err", fallbackErr)
+			outcome = "sample(s) were lost"
+		}
+		p.log.Error("Player stats write failed - "+outcome,
 			"samples", len(statsToInsert),
 			"servers", len(servers),
 			"server_ids", summariseIDs(ids, 20),
@@ -304,6 +319,18 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 	p.log.Debug("Processed batch",
 		"samples", len(raws), "stats", len(statsToInsert),
 		"motds", len(motdEntries), "maps", len(mapEntries))
+}
+
+// saveFallback stores a batch Postgres refused.  The caller's context may
+// already have expired (a shutdown flush against a hung database), so this gets
+// its own deadline.
+func (p *Processor) saveFallback(ctx context.Context, raws []collector.RawServerData) error {
+	if p.fallback == nil {
+		return errors.New("no fallback database is open")
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fallbackTimeout)
+	defer cancel()
+	return p.fallback.Save(ctx, raws)
 }
 
 // reportFailure logs a failed write with its context; a nil error is ignored.

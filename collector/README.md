@@ -47,6 +47,8 @@ Same variable names the TypeScript services read, set as environment variables.
 | `LOG_DIR` | `./logs` | Daily files `collector-<date>.log` (all levels) and `collector-error-<date>.log` (errors only); `off` disables |
 | `LOG_RETAIN_DAYS` | `7` | Days of all-level logs kept |
 | `LOG_ERROR_RETAIN_DAYS` | `14` | Days of error logs kept |
+| `FALLBACK_DB_PATH` | `./data/fallback.db` | SQLite file for polls Postgres refused; `off` disables. See below |
+| `HEALTH_MAX_AGE_MS` | 3 × `DATA_COLLECTION_INTERVAL_MS` | How old the newest inserted sample may be before `collector healthcheck` fails |
 | `DRY_RUN` | `false` | See below |
 
 A migration whose first line is `--no-tran` has to be run by hand: the
@@ -54,6 +56,31 @@ collector reports it and exits without starting, exactly as `database.ts` did.
 
 A missing mmdb is not fatal — lookups return no country code (or no
 coordinates, for the city file) until a readable file appears.
+
+## Database outages
+
+When a stats insert fails, the raw poll results of that batch are saved to the
+SQLite file at `FALLBACK_DB_PATH` instead, and polling carries on against the
+last server list read. In a container, mount `/app/data` or the file is lost
+with it. Starting up still needs the database.
+
+Nothing puts them back automatically. Once Postgres is healthy again:
+
+```bash
+collector resubmit-fallback   # docker exec <container> collector resubmit-fallback
+```
+
+It derives the rows from the raw polls again, inserts them, and removes them from
+the file. It is safe to rerun and to run next to the live collector. Only the
+time series is written: "current" values and the MOTD/map history tables are left
+alone, since the live collector already has newer ones. For samples older than 3
+days it prints the `refresh_continuous_aggregate` calls the charts need.
+
+## Health check
+
+`collector healthcheck` exits non-zero when the database is unreachable or the
+newest row in `server_current` is older than `HEALTH_MAX_AGE_MS`. The image runs
+it as its `HEALTHCHECK`.
 
 ## Dry run
 
@@ -74,10 +101,10 @@ against an empty `servers` table.
 go test ./...
 ```
 
-The repository package also carries integration tests that run the real SQL.
+The repository and processor packages also carry integration tests that run the real SQL.
 They skip unless `COLLECTOR_TEST_DSN` points at a database loaded with
 `schema.sql` (TimescaleDB not required):
 
 ```bash
-COLLECTOR_TEST_DSN=postgres://postgres@127.0.0.1:5432/mindustry_test go test ./internal/repository/
+COLLECTOR_TEST_DSN=postgres://postgres@127.0.0.1:5432/mindustry_test go test -p 1 ./internal/repository/ ./internal/processor/
 ```
