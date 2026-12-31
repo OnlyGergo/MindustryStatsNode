@@ -1,5 +1,6 @@
 dist
 logs
+data
 geoip
 .env
 .env.*

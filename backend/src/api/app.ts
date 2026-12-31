@@ -3,6 +3,7 @@ import { createLogger } from '../logger.js';
 import { authPlugin } from './auth/plugin.js';
 import { authRoutes } from './routes/auth.js';
 import { metaRoutes } from './routes/meta.js';
+import { healthRoutes } from './routes/health.js';
 import { serverRoutes } from './routes/servers.js';
 import { reviewRoutes } from './routes/reviews.js';
 import { networkRoutes } from './routes/networks.js';
@@ -38,6 +39,7 @@ export const api = new Elysia({ name: 'api' })
   .use(authPlugin)
   .use(authRoutes)
   .use(metaRoutes)
+  .use(healthRoutes)
   .use(serverRoutes)
   .use(reviewRoutes)
   .use(networkRoutes)

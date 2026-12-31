@@ -77,44 +77,8 @@ func (r *Repository) bulkSaveHistoryEntries(
 
 	keyOf := func(e HistoryEntry) string { return registryKey(e.Row, spec.RegistryColumns) }
 
-	// 1. Deduplicate.
-	seen := make(map[string]struct{}, len(entries))
-	registryData := make([]map[string]any, 0, len(entries))
-	for _, e := range entries {
-		k := keyOf(e)
-		if _, ok := seen[k]; ok {
-			continue
-		}
-		seen[k] = struct{}{}
-		registryData = append(registryData, e.Row)
-	}
-
-	insertColumns := append(append([]string{}, spec.RegistryColumns...), spec.PayloadColumns...)
-	columnList := strings.Join(insertColumns, ", ")
-	keyList := strings.Join(spec.RegistryColumns, ", ")
-
-	registryJSON, err := toJSON(registryData)
-	if err != nil {
-		return nil, &OperationError{Operation: spec.LogTag, Err: err}
-	}
-
-	// 2. Upsert registry.
-	_, err = r.exec(ctx, r.pool,
-		fmt.Sprintf("%s: upsert %s", spec.LogTag, spec.RegistryTable),
-		fmt.Sprintf(`
-			INSERT INTO %s (%s)
-			SELECT %s
-			FROM jsonb_to_recordset($1::jsonb) AS x(%s)
-			ON CONFLICT (%s) DO NOTHING
-		`, spec.RegistryTable, columnList, columnList, spec.RegistryTypeDef, keyList),
-		registryJSON,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// 3. Fetch registry IDs.
-	registryMap, err := r.readRegistryIDs(ctx, spec, registryJSON)
+	// 1-2. Upsert the registry rows and fetch back their IDs.
+	registryMap, err := r.upsertRegistry(ctx, spec, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +146,68 @@ func (r *Repository) bulkSaveHistoryEntries(
 		}
 	}
 	return result, nil
+}
+
+// upsertRegistry makes sure every entry's registry row exists and returns the
+// registry IDs keyed by registryKey.  It does not touch the history tables.
+func (r *Repository) upsertRegistry(ctx context.Context, spec historySpec, entries []HistoryEntry) (map[string]int, error) {
+	// Deduplicate.
+	seen := make(map[string]struct{}, len(entries))
+	registryData := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		k := registryKey(e.Row, spec.RegistryColumns)
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		registryData = append(registryData, e.Row)
+	}
+
+	insertColumns := append(append([]string{}, spec.RegistryColumns...), spec.PayloadColumns...)
+	columnList := strings.Join(insertColumns, ", ")
+	keyList := strings.Join(spec.RegistryColumns, ", ")
+
+	registryJSON, err := toJSON(registryData)
+	if err != nil {
+		return nil, &OperationError{Operation: spec.LogTag, Err: err}
+	}
+
+	// Upsert registry.
+	_, err = r.exec(ctx, r.pool,
+		fmt.Sprintf("%s: upsert %s", spec.LogTag, spec.RegistryTable),
+		fmt.Sprintf(`
+			INSERT INTO %s (%s)
+			SELECT %s
+			FROM jsonb_to_recordset($1::jsonb) AS x(%s)
+			ON CONFLICT (%s) DO NOTHING
+		`, spec.RegistryTable, columnList, columnList, spec.RegistryTypeDef, keyList),
+		registryJSON,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Fetch registry IDs.
+	return r.readRegistryIDs(ctx, spec, registryJSON)
+}
+
+// registryIDs returns each entry's registry ID by position, nil where the row
+// could not be read back.
+func (r *Repository) registryIDs(ctx context.Context, spec historySpec, entries []HistoryEntry) ([]*int, error) {
+	ids := make([]*int, len(entries))
+	if len(entries) == 0 {
+		return ids, nil
+	}
+	registryMap, err := r.upsertRegistry(ctx, spec, entries)
+	if err != nil {
+		return nil, err
+	}
+	for i, e := range entries {
+		if id, ok := registryMap[registryKey(e.Row, spec.RegistryColumns)]; ok {
+			ids[i] = &id
+		}
+	}
+	return ids, nil
 }
 
 // dedupeByServer keeps the last entry per server, preserving input order.
@@ -349,8 +375,16 @@ type MotdEntry struct {
 	Description string
 }
 
-// BulkSaveMotds rotates server_motds_history and returns server_id -> registry ID.
-func (r *Repository) BulkSaveMotds(ctx context.Context, motds []MotdEntry) (map[int]int, error) {
+var motdSpec = historySpec{
+	RegistryColumns: []string{"server_name", "description"},
+	RegistryTable:   "server_motds_registry",
+	HistoryTable:    "server_motds_history",
+	HistoryFkColumn: "motd_id",
+	RegistryTypeDef: "server_name text, description text",
+	LogTag:          "bulkSaveMotds",
+}
+
+func motdHistoryEntries(motds []MotdEntry) []HistoryEntry {
 	entries := make([]HistoryEntry, 0, len(motds))
 	for _, m := range motds {
 		entries = append(entries, HistoryEntry{
@@ -361,15 +395,18 @@ func (r *Repository) BulkSaveMotds(ctx context.Context, motds []MotdEntry) (map[
 			},
 		})
 	}
+	return entries
+}
 
-	return r.bulkSaveHistoryEntries(ctx, historySpec{
-		RegistryColumns: []string{"server_name", "description"},
-		RegistryTable:   "server_motds_registry",
-		HistoryTable:    "server_motds_history",
-		HistoryFkColumn: "motd_id",
-		RegistryTypeDef: "server_name text, description text",
-		LogTag:          "bulkSaveMotds",
-	}, entries)
+// BulkSaveMotds rotates server_motds_history and returns server_id -> registry ID.
+func (r *Repository) BulkSaveMotds(ctx context.Context, motds []MotdEntry) (map[int]int, error) {
+	return r.bulkSaveHistoryEntries(ctx, motdSpec, motdHistoryEntries(motds))
+}
+
+// RegisterMotds returns each entry's registry ID by position without rotating
+// the history: an old sample's MOTD must not become the server's current one.
+func (r *Repository) RegisterMotds(ctx context.Context, motds []MotdEntry) ([]*int, error) {
+	return r.registryIDs(ctx, motdSpec, motdHistoryEntries(motds))
 }
 
 // MapEntry is one server's current map.
@@ -384,10 +421,23 @@ type MapEntry struct {
 	ModeName string
 }
 
-// BulkSaveMaps rotates server_maps_history and returns server_id -> registry ID.
-func (r *Repository) BulkSaveMaps(ctx context.Context, maps []MapEntry) (map[int]int, error) {
+var mapSpec = historySpec{
+	RegistryColumns: []string{"map_name", "game_mode", "mode_name"},
+	// Functionally determined by (game_mode, mode_name), so it never
+	// disagrees with the natural key it is stored alongside.
+	PayloadColumns:  []string{"gamemode_id"},
+	RegistryTable:   "server_maps_registry",
+	HistoryTable:    "server_maps_history",
+	HistoryFkColumn: "map_id",
+	RegistryTypeDef: "map_name text, game_mode smallint, mode_name text, gamemode_id smallint",
+	LogTag:          "bulkSaveMaps",
+}
+
+// mapHistoryEntries resolves each map's gamemode.  An entry whose gamemode has
+// no registry row is left out.
+func (r *Repository) mapHistoryEntries(ctx context.Context, maps []MapEntry) ([]HistoryEntry, error) {
 	if len(maps) == 0 {
-		return map[int]int{}, nil
+		return nil, nil
 	}
 
 	// Nail the nullable fields down once: they are part of both the map's
@@ -425,22 +475,29 @@ func (r *Repository) BulkSaveMaps(ctx context.Context, maps []MapEntry) (map[int
 			},
 		})
 	}
+	return entries, nil
+}
 
-	if len(entries) == 0 {
-		return map[int]int{}, nil
+// BulkSaveMaps rotates server_maps_history and returns server_id -> registry ID.
+func (r *Repository) BulkSaveMaps(ctx context.Context, maps []MapEntry) (map[int]int, error) {
+	entries, err := r.mapHistoryEntries(ctx, maps)
+	if err != nil {
+		return nil, err
 	}
+	return r.bulkSaveHistoryEntries(ctx, mapSpec, entries)
+}
 
-	return r.bulkSaveHistoryEntries(ctx, historySpec{
-		RegistryColumns: []string{"map_name", "game_mode", "mode_name"},
-		// Functionally determined by (game_mode, mode_name), so it never
-		// disagrees with the natural key it is stored alongside.
-		PayloadColumns:  []string{"gamemode_id"},
-		RegistryTable:   "server_maps_registry",
-		HistoryTable:    "server_maps_history",
-		HistoryFkColumn: "map_id",
-		RegistryTypeDef: "map_name text, game_mode smallint, mode_name text, gamemode_id smallint",
-		LogTag:          "bulkSaveMaps",
-	}, entries)
+// RegisterMaps returns each entry's registry ID by position without rotating
+// the history, like RegisterMotds.
+func (r *Repository) RegisterMaps(ctx context.Context, maps []MapEntry) ([]*int, error) {
+	entries, err := r.mapHistoryEntries(ctx, maps)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) != len(maps) {
+		return nil, &OperationError{Operation: "registerMaps", Err: fmt.Errorf("%d map(s) have no gamemode registry ID", len(maps)-len(entries))}
+	}
+	return r.registryIDs(ctx, mapSpec, entries)
 }
 
 // asInt widens whatever integer type the driver produced for an id column.

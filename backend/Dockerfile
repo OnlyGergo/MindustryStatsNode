@@ -38,4 +38,7 @@ COPY --from=build /app/frontend/dist frontend/dist
 RUN mkdir -p logs uploads && chown bun:bun logs uploads
 USER bun
 EXPOSE 3000
+# The slim image has no curl.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD ["bun", "-e", "const r = await fetch(`http://127.0.0.1:${process.env.PORT || 3000}/api/health`); process.exit(r.ok ? 0 : 1)"]
 CMD ["bun", "backend/src/index.ts"]

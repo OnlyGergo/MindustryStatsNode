@@ -2,10 +2,12 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/config"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/repository"
 )
 
@@ -209,5 +211,36 @@ func TestFullSweepDue(t *testing.T) {
 	}
 	if !fullSweepDue(now.Add(-day), now, day) {
 		t.Error("a full interval later should be a full sweep again")
+	}
+}
+
+type fakeSource struct {
+	servers []repository.ServerRecord
+	err     error
+}
+
+func (f *fakeSource) GetServers(context.Context, bool) ([]repository.ServerRecord, error) {
+	return f.servers, f.err
+}
+
+func TestCollectServersReusesTheLastListWhileTheDatabaseIsDown(t *testing.T) {
+	ctx := context.Background()
+	source := &fakeSource{err: errors.New("down")}
+	c := New(config.CollectorConfig{Concurrency: 1, ServerCollectionInterval: time.Second, FullCollectionInterval: time.Hour}, source, nil, nil)
+
+	if err := c.CollectServers(ctx); err == nil {
+		t.Fatal("no list was ever read: want the error")
+	}
+
+	source.servers, source.err = []repository.ServerRecord{{ID: 1}, {ID: 2}}, nil
+	if err := c.CollectServers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	source.servers, source.err = nil, errors.New("down")
+	if err := c.CollectServers(ctx); err != nil {
+		t.Fatalf("CollectServers with a known list: %v", err)
+	}
+	if size, _ := c.QueueStats(); size != 4 {
+		t.Errorf("queued %d polls, want 4", size)
 	}
 }

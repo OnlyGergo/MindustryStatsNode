@@ -12,4 +12,6 @@ dist
 /backend/public/
 TODO.md
 common/version_build.ts
-backend/uploads/collector/logs/
+backend/uploads/
+collector/logs/
+collector/data/
