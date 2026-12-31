@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as BrowseRouteImport } from './routes/_browse'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as MapsRouteImport } from './routes/maps'
 import { Route as BrowseIndexRouteImport } from './routes/_browse/index'
 import { Route as BrowseGlobalRouteImport } from './routes/_browse/global'
 import { Route as BrowseHistoryRouteImport } from './routes/_browse/history'
@@ -23,6 +24,8 @@ import { Route as AdminImagesRouteImport } from './routes/admin/images'
 import { Route as AdminMergesRouteImport } from './routes/admin/merges'
 import { Route as AdminOwnersRouteImport } from './routes/admin/owners'
 import { Route as AdminReportsRouteImport } from './routes/admin/reports'
+import { Route as MapsIndexRouteImport } from './routes/maps/index'
+import { Route as MapsMapIdRouteImport } from './routes/maps/$mapId'
 import { Route as BrowseGlobalIndexRouteImport } from './routes/_browse/global/index'
 import { Route as BrowseGlobalNetworksRouteImport } from './routes/_browse/global/networks'
 import { Route as BrowseNetworkNetworkIdRouteImport } from './routes/_browse/network.$networkId'
@@ -36,6 +39,11 @@ const BrowseRoute = BrowseRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MapsRoute = MapsRouteImport.update({
+  id: '/maps',
+  path: '/maps',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BrowseIndexRoute = BrowseIndexRouteImport.update({
@@ -98,6 +106,16 @@ const AdminReportsRoute = AdminReportsRouteImport.update({
   path: '/reports',
   getParentRoute: () => AdminRoute,
 } as any)
+const MapsIndexRoute = MapsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => MapsRoute,
+} as any)
+const MapsMapIdRoute = MapsMapIdRouteImport.update({
+  id: '/$mapId',
+  path: '/$mapId',
+  getParentRoute: () => MapsRoute,
+} as any)
 const BrowseGlobalIndexRoute = BrowseGlobalIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -127,6 +145,7 @@ const BrowseWrappedYearRoute = BrowseWrappedYearRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof BrowseIndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/maps': typeof MapsRouteWithChildren
   '/global': typeof BrowseGlobalRouteWithChildren
   '/history': typeof BrowseHistoryRoute
   '/inactive': typeof BrowseInactiveRoute
@@ -137,7 +156,9 @@ export interface FileRoutesByFullPath {
   '/admin/merges': typeof AdminMergesRoute
   '/admin/owners': typeof AdminOwnersRoute
   '/admin/reports': typeof AdminReportsRoute
+  '/maps/$mapId': typeof MapsMapIdRoute
   '/admin/': typeof AdminIndexRoute
+  '/maps/': typeof MapsIndexRoute
   '/global/networks': typeof BrowseGlobalNetworksRoute
   '/network/$networkId': typeof BrowseNetworkNetworkIdRoute
   '/server/$serverId': typeof BrowseServerServerIdRoute
@@ -154,8 +175,10 @@ export interface FileRoutesByTo {
   '/admin/merges': typeof AdminMergesRoute
   '/admin/owners': typeof AdminOwnersRoute
   '/admin/reports': typeof AdminReportsRoute
+  '/maps/$mapId': typeof MapsMapIdRoute
   '/': typeof BrowseIndexRoute
   '/admin': typeof AdminIndexRoute
+  '/maps': typeof MapsIndexRoute
   '/global/networks': typeof BrowseGlobalNetworksRoute
   '/network/$networkId': typeof BrowseNetworkNetworkIdRoute
   '/server/$serverId': typeof BrowseServerServerIdRoute
@@ -166,6 +189,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_browse': typeof BrowseRouteWithChildren
   '/admin': typeof AdminRouteWithChildren
+  '/maps': typeof MapsRouteWithChildren
   '/_browse/global': typeof BrowseGlobalRouteWithChildren
   '/_browse/history': typeof BrowseHistoryRoute
   '/_browse/inactive': typeof BrowseInactiveRoute
@@ -176,8 +200,10 @@ export interface FileRoutesById {
   '/admin/merges': typeof AdminMergesRoute
   '/admin/owners': typeof AdminOwnersRoute
   '/admin/reports': typeof AdminReportsRoute
+  '/maps/$mapId': typeof MapsMapIdRoute
   '/_browse/': typeof BrowseIndexRoute
   '/admin/': typeof AdminIndexRoute
+  '/maps/': typeof MapsIndexRoute
   '/_browse/global/networks': typeof BrowseGlobalNetworksRoute
   '/_browse/network/$networkId': typeof BrowseNetworkNetworkIdRoute
   '/_browse/server/$serverId': typeof BrowseServerServerIdRoute
@@ -189,6 +215,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/maps'
     | '/global'
     | '/history'
     | '/inactive'
@@ -199,7 +226,9 @@ export interface FileRouteTypes {
     | '/admin/merges'
     | '/admin/owners'
     | '/admin/reports'
+    | '/maps/$mapId'
     | '/admin/'
+    | '/maps/'
     | '/global/networks'
     | '/network/$networkId'
     | '/server/$serverId'
@@ -216,8 +245,10 @@ export interface FileRouteTypes {
     | '/admin/merges'
     | '/admin/owners'
     | '/admin/reports'
+    | '/maps/$mapId'
     | '/'
     | '/admin'
+    | '/maps'
     | '/global/networks'
     | '/network/$networkId'
     | '/server/$serverId'
@@ -227,6 +258,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_browse'
     | '/admin'
+    | '/maps'
     | '/_browse/global'
     | '/_browse/history'
     | '/_browse/inactive'
@@ -237,8 +269,10 @@ export interface FileRouteTypes {
     | '/admin/merges'
     | '/admin/owners'
     | '/admin/reports'
+    | '/maps/$mapId'
     | '/_browse/'
     | '/admin/'
+    | '/maps/'
     | '/_browse/global/networks'
     | '/_browse/network/$networkId'
     | '/_browse/server/$serverId'
@@ -249,6 +283,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   BrowseRoute: typeof BrowseRouteWithChildren
   AdminRoute: typeof AdminRouteWithChildren
+  MapsRoute: typeof MapsRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -265,6 +300,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/maps': {
+      id: '/maps'
+      path: '/maps'
+      fullPath: '/maps'
+      preLoaderRoute: typeof MapsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_browse/': {
@@ -350,6 +392,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/reports'
       preLoaderRoute: typeof AdminReportsRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/maps/': {
+      id: '/maps/'
+      path: '/'
+      fullPath: '/maps/'
+      preLoaderRoute: typeof MapsIndexRouteImport
+      parentRoute: typeof MapsRoute
+    }
+    '/maps/$mapId': {
+      id: '/maps/$mapId'
+      path: '/$mapId'
+      fullPath: '/maps/$mapId'
+      preLoaderRoute: typeof MapsMapIdRouteImport
+      parentRoute: typeof MapsRoute
     }
     '/_browse/global/': {
       id: '/_browse/global/'
@@ -450,9 +506,22 @@ const AdminRouteChildren: AdminRouteChildren = {
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
+interface MapsRouteChildren {
+  MapsMapIdRoute: typeof MapsMapIdRoute
+  MapsIndexRoute: typeof MapsIndexRoute
+}
+
+const MapsRouteChildren: MapsRouteChildren = {
+  MapsMapIdRoute: MapsMapIdRoute,
+  MapsIndexRoute: MapsIndexRoute,
+}
+
+const MapsRouteWithChildren = MapsRoute._addFileChildren(MapsRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   BrowseRoute: BrowseRouteWithChildren,
   AdminRoute: AdminRouteWithChildren,
+  MapsRoute: MapsRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

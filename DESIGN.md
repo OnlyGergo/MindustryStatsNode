@@ -125,6 +125,10 @@ Only the pieces that were copy-pasted around the app:
 - `StatStrip`: `items: { label, value, sub?, tone? }[]`.
 - `Segmented`: `options`, `value`, `onChange`. Use it for every time-window, view or sort picker. When the state lives in the URL (leaderboard windows), use `seg`/`seg-btn` on `Link`s instead.
 - `PageHead`: `title`, `sub`, `right`.
+- `Select`: native select styled as a button, for a choice too long for `Segmented` (game modes).
+- `WeekHeatmap`: weekday by hour grid of averages with its legend. Cells must already be in the timezone being shown.
+
+A list beside a page (servers, maps) is `components/list-panel/ListPanel`: it owns the box, the search row, the mobile Filters popover, collapsing and scrolling, and takes the filter controls and rows as props. Rows use `listRowClass(selected)` inside a `listBoxClass` box.
 
 Anything else stays a plain element with macro classes.
 

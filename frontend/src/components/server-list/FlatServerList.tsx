@@ -1,5 +1,6 @@
 import React from 'react';
 import ServerItem from './ServerItem';
+import { listBoxClass } from '../list-panel/rowClass.ts';
 import { ServerListItem } from '../../../../common/models/serverData';
 
 interface FlatServerListProps {
@@ -20,7 +21,7 @@ const FlatServerList: React.FC<FlatServerListProps> = ({
   }
 
   return (
-    <div className="mx-3 split:m-0 bg-surf split:bg-transparent border border-bd split:border-0 split:border-b rounded-ui split:rounded-none overflow-hidden">
+    <div className={listBoxClass}>
       <div className="divide-y divide-bd">
         {servers.map(server => (
           <ServerItem

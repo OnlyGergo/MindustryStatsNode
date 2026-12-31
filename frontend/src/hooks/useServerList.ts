@@ -1,7 +1,8 @@
-import {useDeferredValue, useEffect, useMemo, useRef, useState} from 'react';
+import {useDeferredValue, useMemo} from 'react';
 import {getRouteApi, useNavigate} from '@tanstack/react-router';
 import {ServerListItem} from '../../../common/models/serverData';
 import {removeColors} from '../util/mindustry';
+import {useUrlSearchTerm} from './useUrlSearchTerm';
 import type {BrowseSearch} from '../routes/-browseSearch';
 
 // NOTE: Sort/filter/group preferences live in the `_browse` route's search params
@@ -174,33 +175,7 @@ export const useServerList = (rawServers: ServerListItem[]) => {
     void navigate({ to: '.', search: (prev) => ({ ...prev, ...patch }), replace: true });
   };
 
-  // Local input state keeps typing instant; the URL is written debounced.
-  const [searchTerm, setSearchInput] = useState<string>(q);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastWritten = useRef<string>(q);
-
-  useEffect(() => {
-    // `q` changed from outside (Back/Forward, a link): resync, unless it's our own write
-    // or the user is mid-debounce.
-    if (q === lastWritten.current || timer.current !== null) return;
-    lastWritten.current = q;
-    setSearchInput(q);
-  }, [q]);
-
-  useEffect(() => () => {
-    if (timer.current !== null) clearTimeout(timer.current);
-  }, []);
-
-  const setSearchTerm = (value: string) => {
-    setSearchInput(value);
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      const next = value.trim().slice(0, 200);
-      lastWritten.current = next;
-      patchSearch({ q: next });
-    }, 300);
-  };
+  const [searchTerm, setSearchTerm] = useUrlSearchTerm(q, (next) => patchSearch({ q: next }));
 
   // The input updates at once; the (re-)filtered list renders at low priority, so
   // typing stays responsive on a phone even while hundreds of rows re-render.
