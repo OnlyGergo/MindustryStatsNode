@@ -35,6 +35,10 @@ Same variable names the TypeScript services read, set as environment variables.
 | `SERVER_LIST_INTERVAL_MS` | `86400000` | Discovery cycle |
 | `DATA_COLLECTION_INTERVAL_MS` | `300000` | How often the whole server list is re-queued |
 | `FULL_COLLECTION_INTERVAL_MS` | `86400000` | How often a sweep polls every live member of a merged family, not just its primary |
+| `MAP_STATS_ENABLED` | `true` | Precompute the map statistics behind `/maps`, on its own goroutine and connections |
+| `MAP_STATS_INTERVAL_MS` | `3600000` | How often the map statistics are brought up to date |
+| `MAP_STATS_REPORT_INTERVAL_MS` | `0` | Least time between two rebuilds of the map report; `0` is every cycle |
+| `MAP_MIN_PLAYS` | `5` | Matches a map needs before it is listed |
 | `SERVER_COLLECTION_INTERVAL_MS` | `1000` | Rate-limit window (p-queue's `interval`) |
 | `COLLECTION_CONCURRENCY` | `max(4, cores × 1.5)` | Workers; at most `2 ×` this many queries start per window |
 | `MINDUSTRY_TIMEOUT_MS` | `1000` | UDP response deadline |
@@ -75,6 +79,21 @@ the file. It is safe to rerun and to run next to the live collector. Only the
 time series is written: "current" values and the MOTD/map history tables are left
 alone, since the live collector already has newer ones. For samples older than 3
 days it prints the `refresh_continuous_aggregate` calls the charts need.
+
+## Map statistics
+
+The tables behind `/maps` are kept up to date by a background job that shares
+nothing with polling: it has its own goroutine and its own two connections, and
+a failure is logged under `[MapStats]` and retried next cycle. Its first run,
+a minute after the first start, fills the tables from the existing history, so
+expect that one to take much longer than the rest. `/maps` says the statistics
+are being built until it finishes.
+
+It notices server merges and exclusions by itself. To force a full rebuild:
+
+```bash
+collector rebuild-map-stats   # docker exec <container> collector rebuild-map-stats
+```
 
 ## Health check
 
