@@ -17,6 +17,8 @@ export interface NetworkModeBreakdown {
 
 export interface NetworkMapBreakdown {
   mapName: string;
+  /** Canonical map id for `/maps/<id>`; null when the map has no page. */
+  mapId: number | null;
   mode: string | null;
   /** Player-hours over the window (sum of hourly mean players). */
   playerHours: number;

@@ -16,6 +16,7 @@ import (
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/fallback"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/geoip"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/logging"
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/mapstats"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/peaks"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/poller"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/processor"
@@ -107,6 +108,9 @@ func run() error {
 
 	run("discovery", discoveryService.Run)
 	run("network-peaks", peaksService.Run)
+	if cfg.MapStats.Enabled {
+		run("map-stats", func(ctx context.Context) error { return runMapStats(ctx, cfg) })
+	}
 	run("collector", func(ctx context.Context) error {
 		defer stopProcessor()
 		return collectorService.Run(ctx)
@@ -128,6 +132,17 @@ func run() error {
 	wg.Wait()
 	log.Info("Graceful shutdown complete")
 	return nil
+}
+
+// runMapStats gives the map stats job its own pool, so nothing it does can
+// starve polling of connections.
+func runMapStats(ctx context.Context, cfg config.Config) error {
+	pool, err := db.NewBackground(ctx, cfg.DB, "collector-map-stats")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	return mapstats.New(cfg.MapStats, repository.New(pool, cfg.DryRun)).Run(ctx)
 }
 
 // openFallback opens the SQLite fallback.  Failing is not fatal: polling still

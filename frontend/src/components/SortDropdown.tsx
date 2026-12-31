@@ -1,22 +1,36 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {SortCriteria, SortDirection, SortOption} from '../hooks/useServerList';
+import type {SortDirection} from '../hooks/useServerList';
 
-interface SortDropdownProps {
-  sortOptions: SortOption[];
-  currentCriteria: SortCriteria;
-  currentDirection: SortDirection;
-  /** true when the list is grouped by network — changes which hint is shown */
-  isGrouped: boolean;
-  onSortChange: (criteria: SortCriteria, direction?: SortDirection) => void;
+export interface SortChoice<K extends string> {
+  key: K;
+  /** Short label for the trigger button and the menu row. */
+  label: string;
+  /** One line on what the value is. */
+  hint: string;
+  /** Wording for each direction. Omit for a sort that only goes one way. */
+  directionLabels?: Record<SortDirection, string>;
 }
 
-const SortDropdown: React.FC<SortDropdownProps> = ({
-  sortOptions,
-  currentCriteria,
-  currentDirection,
-  isGrouped,
-  onSortChange
-}) => {
+interface SortDropdownProps<K extends string> {
+  options: SortChoice<K>[];
+  current: K;
+  /** Omit when no option has a direction. */
+  direction?: SortDirection;
+  /** `direction` is only passed when the user picked one. */
+  onSortChange: (key: K, direction?: SortDirection) => void;
+  /** Title of the menu, e.g. "Sort servers by". */
+  heading: string;
+  footnote?: string;
+}
+
+function SortDropdown<K extends string>({
+  options,
+  current,
+  direction,
+  onSortChange,
+  heading,
+  footnote,
+}: SortDropdownProps<K>) {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -41,15 +55,18 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
     }
   };
 
-  const currentOption = sortOptions.find(option => option.key === currentCriteria);
+  const currentOption = options.find(option => option.key === current);
 
-  const selectOption = (key: SortCriteria) => {
+  const directionLabels = currentOption?.directionLabels;
+  const description = `Sort by ${currentOption?.label}${directionLabels && direction ? ` — ${directionLabels[direction]}` : ''}`;
+
+  const selectOption = (key: K) => {
     onSortChange(key);
     setIsOpen(false);
   };
 
-  const selectDirection = (direction: SortDirection) => {
-    onSortChange(currentCriteria, direction);
+  const selectDirection = (next: SortDirection) => {
+    onSortChange(current, next);
     setIsOpen(false);
   };
 
@@ -60,8 +77,8 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
         type="button"
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        title={`Sort by ${currentOption?.label} — ${currentOption?.directionLabels[currentDirection]}`}
-        aria-label={`Sort by ${currentOption?.label} — ${currentOption?.directionLabels[currentDirection]}`}
+        title={description}
+        aria-label={description}
         onClick={() => setIsOpen(!isOpen)}
         className="btn w-full px-3 py-2 text-sm split:px-1 split:py-[3px] split:text-[11px] min-w-0"
       >
@@ -74,16 +91,18 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7h10M3 12h6M3 17h3M17 3v14m0 0l-4-4m4 4l4-4" />
         </svg>
         <span className="truncate">{currentOption?.label}</span>
-        <svg
-          className={`w-3 h-3 shrink-0 text-acc transition-transform ${
-            currentDirection === 'asc' ? 'rotate-180' : ''
-          }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-        </svg>
+        {directionLabels && (
+          <svg
+            className={`w-3 h-3 shrink-0 text-acc transition-transform ${
+              direction === 'asc' ? 'rotate-180' : ''
+            }`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        )}
       </button>
 
       {isOpen && (
@@ -92,11 +111,11 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
           className="absolute top-full right-0 mt-1 z-50 w-64 max-w-[calc(100vw-2rem)] bg-surf border border-bd rounded-ui shadow-xl"
         >
           <div className="text-xs text-dim uppercase tracking-wide px-3 pt-2 pb-1">
-            {isGrouped ? 'Sort networks by' : 'Sort servers by'}
+            {heading}
           </div>
 
-          {sortOptions.map((option) => {
-            const isSelected = option.key === currentCriteria;
+          {options.map((option) => {
+            const isSelected = option.key === current;
             return (
               <button
                 key={option.key}
@@ -117,43 +136,42 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
                   )}
                 </div>
                 <div className="text-xs text-dim mt-0.5">
-                  {isGrouped ? option.groupHint : option.serverHint}
+                  {option.hint}
                 </div>
               </button>
             );
           })}
 
-          {currentOption && (
+          {directionLabels && (
             <div className="flex gap-2 p-2 border-t border-bd">
               <button
                 type="button"
                 onClick={() => selectDirection('asc')}
                 className={`flex-1 text-xs px-2 py-1.5 rounded transition-colors ${
-                  currentDirection === 'asc' ? 'btn-acc' : 'btn'
+                  direction === 'asc' ? 'btn-acc' : 'btn'
                 }`}
               >
-                {currentOption.directionLabels.asc}
+                {directionLabels.asc}
               </button>
               <button
                 type="button"
                 onClick={() => selectDirection('desc')}
                 className={`flex-1 text-xs px-2 py-1.5 rounded transition-colors ${
-                  currentDirection === 'desc' ? 'btn-acc' : 'btn'
+                  direction === 'desc' ? 'btn-acc' : 'btn'
                 }`}
               >
-                {currentOption.directionLabels.desc}
+                {directionLabels.desc}
               </button>
             </div>
           )}
 
-          <div className="text-xs text-dim px-3 py-2 border-t border-bd">
-            Online servers are always listed first.
-            {isGrouped && ' Servers inside a network follow the same order.'}
-          </div>
+          {footnote && (
+            <div className="text-xs text-dim px-3 py-2 border-t border-bd">{footnote}</div>
+          )}
         </div>
       )}
     </div>
   );
-};
+}
 
 export default SortDropdown;

@@ -3,9 +3,9 @@ import React from "react";
 const ROWS = 9;
 
 /** Pulsing placeholder rows, sized like ServerItem (p-4, ~96px: name, description, map, status pill, players). */
-const ServerListSkeleton: React.FC = () => (
+const ListSkeleton: React.FC<{ label: string }> = ({ label }) => (
   <div className="animate-pulse" aria-busy="true" role="status">
-    <span className="sr-only">Loading servers…</span>
+    <span className="sr-only">Loading {label}…</span>
     {Array.from({ length: ROWS }, (_, i) => (
       <div key={i} className="mx-3 mb-2 split:m-0 px-3 py-2.5 flex items-start justify-between border-b border-bd" aria-hidden="true">
         <div className="flex flex-col flex-1 min-w-0 mr-4">
@@ -22,4 +22,4 @@ const ServerListSkeleton: React.FC = () => (
   </div>
 );
 
-export default ServerListSkeleton;
+export default ListSkeleton;

@@ -4,6 +4,8 @@ import { ServerListItem } from "../../../../common/models/serverData.ts";
 import { Link } from "@tanstack/react-router";
 import { CompactStarRatingDisplay } from "../detail/StarRating.tsx";
 import { MindustryText } from "../MindustryText.tsx";
+import { CountryChip } from "../CountryChip.tsx";
+import { listRowClass } from "../list-panel/rowClass.ts";
 
 const ServerItem: React.FC<{
   server: ServerListItem;
@@ -18,21 +20,12 @@ const ServerItem: React.FC<{
       // Read by StaticServerList's search, which only has the markup.
       data-server={`${server.host}:${server.port}`}
       data-network={server.name}
-      className={`group px-3 py-2.5 flex items-start justify-between gap-3 [content-visibility:auto] [contain-intrinsic-size:auto_88px] transition-colors ${
-        isSelected ? "bg-acc/12 shadow-[inset_3px_0_0_var(--acc)]" : "hover:bg-surf2"
-      }`}
+      className={`${listRowClass(isSelected)} [content-visibility:auto] [contain-intrinsic-size:auto_88px]`}
     >
       <div className="flex-1 min-w-0">
         {serverData?.serverName && (
           <div className="flex items-center gap-2 min-w-0">
-            {server.countryCode && (
-              <span
-                className="shrink-0 text-[10px] font-bold text-dim border border-bd rounded-[3px] px-1 leading-[15px]"
-                title={server.countryCode}
-              >
-                {server.countryCode}
-              </span>
-            )}
+            {server.countryCode && <CountryChip code={server.countryCode} />}
             <span className="text-sm font-semibold text-tx truncate group-hover:underline">
               <MindustryText text={serverData.serverName} />
             </span>

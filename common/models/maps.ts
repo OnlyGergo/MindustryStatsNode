@@ -1,0 +1,137 @@
+import type { ServerRef } from './leaderboard.js';
+
+/** Reporting windows, as stored in `map_stats.window_key`. */
+export const MAP_WINDOWS = ['24h', '7d', '30d', '12m', 'all'] as const;
+export type MapWindow = (typeof MAP_WINDOWS)[number];
+
+export const MAP_SORTS = ['player_hours', 'rising'] as const;
+export type MapSort = (typeof MAP_SORTS)[number];
+
+/** Windows with a previous period to compare with, so rising, fading and "new" exist. */
+export const hasPreviousWindow = (w: MapWindow): boolean => w === '24h' || w === '7d' || w === '30d';
+
+/** Maps under this many player-hours in both windows are too small to call rising or fading. */
+export const MIN_TREND_HOURS = 10;
+
+/** Upper bounds in minutes of the match length buckets; the last one is open. */
+export const MATCH_LENGTH_BOUNDS = [10, 20, 30, 45, 60, 90, 120] as const;
+
+/** One map (an exact name + base game mode) in one window. */
+export interface MapListItem {
+    /** Canonical map id: the lowest registry id of the map. */
+    id: number;
+    /** Raw name, colour codes intact (stripped client-side). */
+    name: string;
+    gameMode: number;
+    playerHours: number;
+    /** null in windows without a previous period (12m, all). */
+    prevPlayerHours: number | null;
+    /** Most players at once on one server. */
+    peak: number | null;
+    /** Distinct servers that had a player on it. */
+    servers: number;
+    /** First seen inside the window, with nothing played in the one before. */
+    isNew: boolean;
+}
+
+export interface RankedMap extends MapListItem {
+    rank: number;
+    /** Rank by the previous window's player-hours; null = not played then. */
+    prevRank: number | null;
+}
+
+export interface MapOverview {
+    window: MapWindow;
+    /** null = every mode. */
+    gameMode: number | null;
+    /** When the collector built the report (ms). */
+    computedAt: number;
+    /** Base game modes that have reported maps, for the filter. */
+    gameModes: number[];
+    /** All-time count of reported maps. */
+    reportedMaps: number;
+    mapsPlayed: number;
+    playerHours: number;
+    prevPlayerHours: number | null;
+    newMaps: number;
+    medianMinutes: number | null;
+    /** Share (0-1) of player-hours on maps first seen in the last 30 days. */
+    shareFresh: number | null;
+    /** Matches per length bucket, see MATCH_LENGTH_BOUNDS. */
+    lengthHist: number[];
+    top: RankedMap[];
+    rising: MapListItem[];
+    fading: MapListItem[];
+}
+
+export interface MapList {
+    computedAt: number;
+    items: MapListItem[];
+    /** Pass back as `cursor` for the next page; null on the last one. */
+    nextCursor: string | null;
+}
+
+/** Columnar and gap-free: slot i starts at `start + i * step` (ms). */
+export interface MapHistory {
+    start: number;
+    step: number;
+    playerHours: number[];
+    peak: number[];
+    servers: number[];
+}
+
+/** `dow` is ISO (1 = Monday), `hour` 0-23, both in `tz`; hours nobody played are absent. */
+export interface MapHeatCell {
+    dow: number;
+    hour: number;
+    /** Mean players on the map during that hour of the week. */
+    avg: number;
+}
+
+export const MAP_HEATMAP_DAYS = [7, 28, 90] as const;
+export type MapHeatmapDays = (typeof MAP_HEATMAP_DAYS)[number];
+
+export interface MapHost extends ServerRef {
+    countryCode: string | null;
+    playerHours: number;
+    /** Share (0-1) of the map's player-hours in the window. */
+    share: number;
+}
+
+export interface MapDetails {
+    id: number;
+    name: string;
+    gameMode: number;
+    window: MapWindow;
+    computedAt: number;
+    firstSeen: number;
+    /** Day (YYYY-MM-DD, UTC) it last had a player. */
+    lastPlayed: string | null;
+    /** Servers that have hosted it, all time. */
+    serversAllTime: number;
+    /** Worth a place in search engines; thin maps are noindex. */
+    indexable: boolean;
+    /** The chosen window; zeros when nobody played it then. */
+    stats: {
+        playerHours: number;
+        prevPlayerHours: number | null;
+        peak: number | null;
+        /** Start of the hour the peak was in (ms). */
+        peakAt: number | null;
+        /** Mean players over the hours at least two were on. */
+        avgPlayers: number | null;
+        /** Runs of the map with at least two players on. */
+        sessions: number;
+        medianMinutes: number | null;
+        /** By player-hours; null when unplayed. */
+        rank: number | null;
+        rankedMaps: number;
+    };
+    history: MapHistory;
+    /** Timezone of the heatmap cells. */
+    tz: string;
+    heatmap: Record<MapHeatmapDays, MapHeatCell[]>;
+    /** The top hosts of the window; `hostCount` counts all of them. */
+    hosts: MapHost[];
+    hostCount: number;
+}

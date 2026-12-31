@@ -104,6 +104,22 @@ type GeoIPConfig struct {
 	ReloadInterval time.Duration
 }
 
+// MapStatsConfig drives the map statistics jobs (internal/mapstats).
+type MapStatsConfig struct {
+	// Enabled is MAP_STATS_ENABLED (default true); false turns the jobs off and
+	// leaves the last report in place.
+	Enabled bool
+	// Interval is MAP_STATS_INTERVAL_MS (default 1h): how often new sessions and
+	// usage are picked up.
+	Interval time.Duration
+	// ReportInterval is MAP_STATS_REPORT_INTERVAL_MS (default 0, every cycle): the
+	// report is the heaviest step, so it can run less often.
+	ReportInterval time.Duration
+	// MinPlays is MAP_MIN_PLAYS (default 5): a map is reported once it has this
+	// many server_maps_history rows.
+	MinPlays int
+}
+
 type Config struct {
 	NodeEnv  string
 	LogLevel string
@@ -122,6 +138,7 @@ type Config struct {
 	Processor ProcessorConfig
 	GeoIP     GeoIPConfig
 	Peaks     PeaksConfig
+	MapStats  MapStatsConfig
 
 	// FallbackPath is FALLBACK_DB_PATH: the SQLite file that keeps samples
 	// Postgres refused; "off" disables it.
@@ -144,6 +161,7 @@ func Load() (Config, error) {
 	loadEnvFiles()
 
 	collectionIntervalMs := intVal("DATA_COLLECTION_INTERVAL_MS", 300_000)
+	mapStatsIntervalMs := intVal("MAP_STATS_INTERVAL_MS", 3_600_000)
 
 	cfg := Config{
 		NodeEnv:  str("NODE_ENV", "development"),
@@ -192,6 +210,14 @@ func Load() (Config, error) {
 			RebuildInterval: msVal("NETWORK_PEAKS_REBUILD_INTERVAL_MS", 86_400_000),
 		},
 
+		MapStats: MapStatsConfig{
+			Enabled:  boolVal("MAP_STATS_ENABLED", true),
+			Interval: time.Duration(mapStatsIntervalMs) * time.Millisecond,
+			// 0 = every cycle.
+			ReportInterval: msVal("MAP_STATS_REPORT_INTERVAL_MS", 0),
+			MinPlays:       intVal("MAP_MIN_PLAYS", 5),
+		},
+
 		FallbackPath: pathOrOff("FALLBACK_DB_PATH", "./data/fallback.db"),
 		HealthMaxAge: msVal("HEALTH_MAX_AGE_MS", 3*collectionIntervalMs),
 
@@ -211,6 +237,9 @@ func (c Config) validate() error {
 	if c.Collector.RawQueueCapacity < 1 {
 		return fmt.Errorf("RAW_QUEUE_CAPACITY must be at least 1, got %d", c.Collector.RawQueueCapacity)
 	}
+	if c.MapStats.MinPlays < 1 {
+		return fmt.Errorf("MAP_MIN_PLAYS must be at least 1, got %d", c.MapStats.MinPlays)
+	}
 	for name, d := range map[string]time.Duration{
 		"SERVER_LIST_INTERVAL_MS":           c.Discovery.ServerListInterval,
 		"MINDUSTRY_TIMEOUT_MS":              c.Collector.MindustryTimeout,
@@ -221,6 +250,7 @@ func (c Config) validate() error {
 		"NETWORK_PEAKS_REFRESH_INTERVAL_MS": c.Peaks.RefreshInterval,
 		"NETWORK_PEAKS_LOOKBACK_MS":         c.Peaks.Lookback,
 		"NETWORK_PEAKS_REBUILD_INTERVAL_MS": c.Peaks.RebuildInterval,
+		"MAP_STATS_INTERVAL_MS":             c.MapStats.Interval,
 		"HEALTH_MAX_AGE_MS":                 c.HealthMaxAge,
 	} {
 		if d <= 0 {

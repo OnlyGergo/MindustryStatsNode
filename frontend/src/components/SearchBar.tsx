@@ -3,9 +3,11 @@ import React from 'react';
 interface SearchBarProps {
     onSearchValueChange: (value: string) => void;
     value: string;
+    /** Accessible name; the placeholder is this plus an ellipsis. */
+    label: string;
 }
 
-const SearchBar: React.FC<SearchBarProps> = ({ onSearchValueChange, value }) => {
+const SearchBar: React.FC<SearchBarProps> = ({ onSearchValueChange, value, label }) => {
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         onSearchValueChange(e.target.value);
     };
@@ -20,8 +22,8 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearchValueChange, value }) => 
                 type="text"
                 value={value}
                 onChange={handleChange}
-                placeholder="Search servers…"
-                aria-label="Search servers"
+                placeholder={`${label}…`}
+                aria-label={label}
                 className="field pr-7"
             />
             {value && (

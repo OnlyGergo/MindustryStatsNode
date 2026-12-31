@@ -3,31 +3,29 @@ import React, { useState } from "react";
 interface ShareButtonProps {
   serverId?: number;
   networkId?: number;
+  mapId?: number;
   className?: string;
 }
 
 const ShareButton: React.FC<ShareButtonProps> = ({
   serverId,
   networkId,
+  mapId,
   className,
 }) => {
   const [copied, setCopied] = useState(false);
 
   const handleShare = async () => {
-    let shareUrl: string;
-    if (networkId) {
-      shareUrl = `${window.location.origin}/network/${networkId}`;
-    } else if (serverId) {
-      shareUrl = `${window.location.origin}/server/${serverId}`;
-    } else {
-      return;
-    }
+    const [kind, id] = networkId ? ["Network", networkId] : serverId ? ["Server", serverId] : ["Map", mapId];
+    if (!id) return;
+    const path = `/${kind === "Map" ? "maps" : kind.toLowerCase()}/${id}`;
+    const shareUrl = `${window.location.origin}${path}`;
 
     // Try native share first (works on mobile)
     if (navigator.share) {
       try {
         await navigator.share({
-          title: networkId ? "Mindustry Network" : "Mindustry Server",
+          title: `Mindustry ${kind}`,
           url: shareUrl,
         });
         return;
@@ -50,7 +48,7 @@ const ShareButton: React.FC<ShareButtonProps> = ({
     <button
       onClick={handleShare}
       className={className}
-      title="Share server link"
+      title="Share link"
     >
       {copied ? (
         <>

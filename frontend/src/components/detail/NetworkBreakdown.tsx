@@ -3,6 +3,7 @@ import { useNetworkBreakdown } from "../../hooks/api/useNetworkAnalytics.ts";
 import { LoadingSpinner } from "../LoadingSpinner.tsx";
 import { MindustryText } from "../MindustryText.tsx";
 import { useNearViewport } from "../../hooks/useNearViewport.ts";
+import { MapLink } from "../maps/MapLink.tsx";
 import Panel from "../ui/Panel.tsx";
 
 const nf = new Intl.NumberFormat("en-US");
@@ -51,7 +52,9 @@ const Maps = ({ data }: { data: Breakdown }) => {
           <div className="flex-1 min-w-0">
             <div className="flex justify-between gap-2 text-xs">
               <span className="truncate">
-                <b className="font-semibold text-tx"><MindustryText text={m.mapName} /></b>
+                {m.mapId == null
+                  ? <b className="font-semibold text-tx"><MindustryText text={m.mapName} /></b>
+                  : <MapLink id={m.mapId} name={m.mapName} />}
                 {m.mode && <span className="text-dim"> · {m.mode}</span>}
               </span>
               <span className="text-dim shrink-0 whitespace-nowrap">{nf.format(Math.round(m.playerHours))} h</span>

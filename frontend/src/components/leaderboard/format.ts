@@ -10,6 +10,14 @@ export const formatSigned = (v: number): string => `${v > 0 ? "+" : v < 0 ? "−
 export const pctChange = (cur: number, prev: number): number | null =>
   prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
 
+/** "47 min", "1 h 12 min". */
+export const formatMinutes = (minutes: number): string => {
+  const total = Math.round(minutes);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+};
+
 /** "2026-03-05" (UTC, so server and browser agree). */
 export const formatUtcDate = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 

@@ -1,0 +1,382 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Map statistics (52_map_stats.sql).  internal/mapstats decides when each step
+// runs; every statement lives here.
+
+// MapHourlyRetention is how long map_hourly is kept; map_daily is kept forever.
+const MapHourlyRetention = 90 * 24 * time.Hour
+
+// mapStatsLock serialises the steps that replace rows, so the hourly job and a
+// `collector rebuild-map-stats` run beside it cannot collide.
+const mapStatsLock = `SELECT pg_advisory_xact_lock(hashtext('map_stats'))`
+
+// A registry row's map is the lowest id sharing its name and game mode.  When
+// that lowest row was merged into another map by hand, the rest of its group
+// follows, including rows registered after the merge.
+const groupMapsSQL = `
+	INSERT INTO map_canonical (map_id, canonical_map_id, is_junk)
+	SELECT g.id, COALESCE(m.canonical_map_id, g.root), COALESCE(m.is_junk, g.is_junk)
+	FROM (
+		SELECT id,
+		       min(id) OVER (PARTITION BY map_name, game_mode) AS root,
+		       lower(btrim(map_name)) IN ('', 'unknown', '未知', 'editor playtesting') AS is_junk
+		FROM server_maps_registry
+	) g
+	LEFT JOIN map_canonical m ON m.map_id = g.root AND m.source = 'manual'
+	ON CONFLICT (map_id) DO UPDATE
+	  SET canonical_map_id = EXCLUDED.canonical_map_id,
+	      is_junk = EXCLUDED.is_junk, updated_at = now()
+	  WHERE map_canonical.source = 'rule'
+	    AND (map_canonical.canonical_map_id, map_canonical.is_junk)
+	        IS DISTINCT FROM (EXCLUDED.canonical_map_id, EXCLUDED.is_junk)
+`
+
+// GroupMaps is step 1: it maps every registry row to its logical map.
+func (r *Repository) GroupMaps(ctx context.Context) (int64, error) {
+	tag, err := r.exec(ctx, r.pool, "GroupMaps", groupMapsSQL)
+	return tag.RowsAffected(), err
+}
+
+// MapIdentityHash fingerprints everything that decides how stored usage was
+// folded: merged addresses, excluded families and manual map rows.  Servers and
+// maps that are simply new do not change it.
+func (r *Repository) MapIdentityHash(ctx context.Context) (string, error) {
+	var hash string
+	err := r.pool.QueryRow(ctx, `
+		SELECT md5(
+			COALESCE((SELECT string_agg(server_id || '>' || canonical_id, ',' ORDER BY server_id)
+			          FROM server_canonical WHERE server_id <> canonical_id), '')
+			|| '|' ||
+			COALESCE((SELECT string_agg(canonical_id::text, ',' ORDER BY canonical_id)
+			          FROM aggregate_excluded_families), '')
+			|| '|' ||
+			COALESCE((SELECT string_agg(map_id || '>' || canonical_map_id || is_junk, ',' ORDER BY map_id)
+			          FROM map_canonical WHERE source = 'manual'), ''))
+	`).Scan(&hash)
+	return hash, wrapRead("MapIdentityHash", err)
+}
+
+// BuiltMapIdentity is the hash the stored usage was built against, "" before
+// the first full build.
+func (r *Repository) BuiltMapIdentity(ctx context.Context) (string, error) {
+	var hash string
+	err := r.pool.QueryRow(ctx, `SELECT identity_hash FROM map_stats_state`).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return hash, wrapRead("BuiltMapIdentity", err)
+}
+
+// SetBuiltMapIdentity records a finished full build.
+func (r *Repository) SetBuiltMapIdentity(ctx context.Context, hash string) error {
+	_, err := r.exec(ctx, r.pool, "SetBuiltMapIdentity", `
+		INSERT INTO map_stats_state (identity_hash) VALUES ($1)
+		ON CONFLICT (id) DO UPDATE SET identity_hash = EXCLUDED.identity_hash, rebuilt_at = now()
+	`, hash)
+	return err
+}
+
+// DropRegroupedSessions deletes every session of the servers that have one
+// filed under a map its rows no longer belong to (a manual map merge or its
+// undoing).  BuildMapSessions then rebuilds those servers from scratch.
+func (r *Repository) DropRegroupedSessions(ctx context.Context) (int64, error) {
+	tag, err := r.exec(ctx, r.pool, "DropRegroupedSessions", `
+		DELETE FROM map_sessions
+		WHERE server_id IN (
+			SELECT s.server_id
+			FROM map_sessions s
+			JOIN server_maps_history h ON h.id = s.first_history_id
+			JOIN map_canonical mc      ON mc.map_id = h.map_id
+			WHERE mc.canonical_map_id <> s.canonical_map_id)
+	`)
+	return tag.RowsAffected(), err
+}
+
+// ServersWithMapHistory lists the servers BuildMapSessions has to visit: those
+// with a map row newer than their last stored session.  The server with the
+// most rows comes first, so a backfill's worst case shows in the log early.
+func (r *Repository) ServersWithMapHistory(ctx context.Context) ([]int, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT h.server_id
+		FROM (SELECT server_id, count(*) AS n, max(valid_from) AS newest
+		      FROM server_maps_history WHERE valid_to IS NOT NULL GROUP BY server_id) h
+		LEFT JOIN (SELECT server_id, max(started) AS started
+		           FROM map_sessions GROUP BY server_id) s USING (server_id)
+		WHERE s.started IS NULL OR h.newest > s.started
+		ORDER BY h.n DESC
+	`)
+	if err != nil {
+		return nil, wrapRead("ServersWithMapHistory", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	return ids, wrapRead("ServersWithMapHistory", err)
+}
+
+const buildSessionsSQL = `
+	WITH h AS (
+	  SELECT h.id, mc.canonical_map_id, h.valid_from,
+	         COALESCE(h.valid_to, 'infinity') AS valid_to
+	  FROM server_maps_history h
+	  JOIN map_canonical mc ON mc.map_id = h.map_id
+	  WHERE h.server_id = $1::int
+	    AND h.valid_from >= COALESCE(
+	      (SELECT max(started) FROM map_sessions WHERE server_id = $1::int), '-infinity')
+	), marked AS (
+	  SELECT *, (LAG(canonical_map_id) OVER w IS DISTINCT FROM canonical_map_id
+	             OR valid_from > LAG(valid_to) OVER w + interval '10 minutes')::int AS is_new
+	  FROM h WINDOW w AS (ORDER BY valid_from, id)
+	), grouped AS (
+	  SELECT *, sum(is_new) OVER (ORDER BY valid_from, id) AS grp FROM marked
+	), s AS (
+	  SELECT (array_agg(id ORDER BY valid_from, id))[1] AS first_history_id, canonical_map_id,
+	         min(valid_from) AS started, max(valid_to) AS ended, count(*) AS history_rows
+	  FROM grouped GROUP BY grp, canonical_map_id
+	  HAVING max(valid_to) < now() - interval '1 hour'
+	)
+	INSERT INTO map_sessions (first_history_id, server_id, canonical_map_id, started, ended,
+	                          history_rows, online_minutes, peak)
+	SELECT s.first_history_id, $1::int, s.canonical_map_id, s.started, s.ended,
+	       s.history_rows, u.online_minutes, u.peak
+	FROM s
+	CROSS JOIN LATERAL (
+	  SELECT (count(DISTINCT m.bucket) FILTER (WHERE m.online_samples > 0) * 5)::int
+	           * CASE WHEN count(*) = 0 THEN NULL ELSE 1 END AS online_minutes,
+	         max(m.max_players)::int AS peak
+	  FROM server_stats_5m m
+	  JOIN map_canonical mc ON mc.map_id = m.map_registry_id
+	  WHERE m.server_id = $1::int
+	    AND m.bucket >= time_bucket('5 minutes', s.started) AND m.bucket <= s.ended
+	    AND mc.canonical_map_id = s.canonical_map_id
+	) u
+	ON CONFLICT (first_history_id) DO NOTHING
+`
+
+// BuildMapSessions is step 2 for one server: it stores the runs of a map that
+// ended over an hour ago, starting from the server's last stored one.
+func (r *Repository) BuildMapSessions(ctx context.Context, serverID int) (int64, error) {
+	tag, err := r.exec(ctx, r.pool, "BuildMapSessions", buildSessionsSQL, serverID)
+	return tag.RowsAffected(), err
+}
+
+// MapUsageBounds reports the oldest bucket the hourly aggregate still has and
+// the oldest and newest day stored; nil where there is none.
+type MapUsageBounds struct {
+	SourceFrom *time.Time
+	StoredFrom *time.Time
+	StoredTo   *time.Time
+}
+
+func (r *Repository) MapUsageBounds(ctx context.Context) (MapUsageBounds, error) {
+	var b MapUsageBounds
+	err := r.pool.QueryRow(ctx, `
+		SELECT (SELECT min(bucket) FROM server_stats_1h_by_map),
+		       (SELECT min(day)::timestamp AT TIME ZONE 'UTC' FROM map_daily),
+		       (SELECT max(day)::timestamp AT TIME ZONE 'UTC' FROM map_daily)
+	`).Scan(&b.SourceFrom, &b.StoredFrom, &b.StoredTo)
+	return b, wrapRead("MapUsageBounds", err)
+}
+
+// RefreshMapUsage is step 3: it replaces the days in [from, to), which must
+// both be midnight UTC.  Hours past MapHourlyRetention only go into map_daily.
+func (r *Repository) RefreshMapUsage(ctx context.Context, from, to time.Time) error {
+	const op = "RefreshMapUsage"
+	hourlyFrom := from
+	if cutoff := time.Now().Add(-MapHourlyRetention).UTC().Truncate(24 * time.Hour); cutoff.After(from) {
+		hourlyFrom = cutoff
+	}
+
+	return r.inTx(ctx, op, func(q querier) error {
+		if _, err := r.exec(ctx, q, op, mapStatsLock); err != nil {
+			return err
+		}
+		if hourlyFrom.Before(to) {
+			if _, err := r.exec(ctx, q, op, `DELETE FROM map_hourly WHERE bucket >= $1 AND bucket < $2`, hourlyFrom, to); err != nil {
+				return err
+			}
+			if _, err := r.exec(ctx, q, op, `
+				INSERT INTO map_hourly (canonical_map_id, bucket, family_id, player_hours, peak,
+				                        populated_hours, populated_player_hours)
+				SELECT canonical_map_id, bucket, family_id, player_hours, peak,
+				       populated_hours, populated_player_hours
+				FROM map_usage_1h WHERE bucket >= $1 AND bucket < $2
+			`, hourlyFrom, to); err != nil {
+				return err
+			}
+		}
+		if _, err := r.exec(ctx, q, op, `
+			DELETE FROM map_daily
+			WHERE day >= ($1::timestamptz AT TIME ZONE 'UTC')::date
+			  AND day <  ($2::timestamptz AT TIME ZONE 'UTC')::date
+		`, from, to); err != nil {
+			return err
+		}
+		_, err := r.exec(ctx, q, op, `
+			INSERT INTO map_daily (canonical_map_id, day, family_id, player_hours, peak, peak_at,
+			                       populated_hours, populated_player_hours)
+			SELECT canonical_map_id, (bucket AT TIME ZONE 'UTC')::date, family_id,
+			       sum(player_hours), max(peak),
+			       (array_agg(bucket ORDER BY peak DESC, bucket))[1],
+			       sum(populated_hours), sum(populated_player_hours)
+			FROM map_usage_1h WHERE bucket >= $1 AND bucket < $2
+			GROUP BY 1, 2, 3
+		`, from, to)
+		return err
+	})
+}
+
+// PruneMapHourly deletes hours past MapHourlyRetention.
+func (r *Repository) PruneMapHourly(ctx context.Context) (int64, error) {
+	tag, err := r.exec(ctx, r.pool, "PruneMapHourly",
+		`DELETE FROM map_hourly WHERE bucket < $1`, time.Now().Add(-MapHourlyRetention).UTC().Truncate(24*time.Hour))
+	return tag.RowsAffected(), err
+}
+
+// Takes minPlays through Sprintf: CREATE TABLE AS cannot take a parameter.
+const reportedMapsSQL = `
+	CREATE TEMP TABLE reported ON COMMIT DROP AS
+	SELECT mc.canonical_map_id, COALESCE(r.game_mode, 0)::smallint AS game_mode, min(h.valid_from) AS first_seen
+	FROM server_maps_history h
+	JOIN map_canonical mc       ON mc.map_id = h.map_id
+	JOIN server_maps_registry r ON r.id = mc.canonical_map_id
+	GROUP BY mc.canonical_map_id, r.game_mode
+	HAVING count(*) >= %d AND NOT bool_or(mc.is_junk)
+`
+
+const reportWindowsSQL = `
+	CREATE TEMP TABLE windows ON COMMIT DROP AS
+	SELECT key, date_trunc('hour', now()) - len AS since, date_trunc('hour', now()) - 2 * len AS prev_since
+	FROM (VALUES ('24h', interval '24 hours'), ('7d', interval '7 days'), ('30d', interval '30 days'),
+	             ('12m', interval '12 months'), ('all', NULL)) v(key, len)
+`
+
+const buildMapStatsSQL = `
+	WITH usage AS (
+	  SELECT w.key, w.since, h.canonical_map_id, h.family_id, h.bucket AS at, h.bucket AS peak_at,
+	         h.player_hours, h.peak, h.populated_hours, h.populated_player_hours
+	  FROM windows w JOIN map_hourly h ON h.bucket >= w.prev_since
+	  WHERE w.key IN ('24h', '7d', '30d')
+	  UNION ALL
+	  SELECT w.key, w.since, d.canonical_map_id, d.family_id, d.day::timestamp AT TIME ZONE 'UTC', d.peak_at,
+	         d.player_hours, d.peak, d.populated_hours, d.populated_player_hours
+	  FROM windows w JOIN map_daily d
+	    ON w.since IS NULL OR d.day >= (w.since AT TIME ZONE 'UTC')::date
+	  WHERE w.key IN ('12m', 'all')
+	), u AS (
+	  SELECT key, canonical_map_id,
+	         COALESCE(sum(player_hours) FILTER (WHERE cur), 0) AS player_hours,
+	         COALESCE(sum(player_hours) FILTER (WHERE NOT cur), 0) AS prev_player_hours,
+	         max(peak) FILTER (WHERE cur) AS peak,
+	         (array_agg(peak_at ORDER BY peak DESC, peak_at) FILTER (WHERE cur))[1] AS peak_at,
+	         COALESCE(sum(populated_hours) FILTER (WHERE cur), 0) AS populated_hours,
+	         COALESCE(sum(populated_player_hours) FILTER (WHERE cur), 0) AS populated_player_hours,
+	         count(DISTINCT family_id) FILTER (WHERE cur) AS servers
+	  FROM (SELECT *, (key IN ('12m', 'all') OR at >= since) AS cur FROM usage) x
+	  GROUP BY key, canonical_map_id
+	), s AS (
+	  SELECT w.key, f.canonical_map_id, count(*) AS sessions,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY f.online_minutes) AS median_minutes
+	  FROM windows w JOIN map_sessions_folded f ON w.since IS NULL OR f.ended >= w.since
+	  WHERE f.peak >= 2
+	  GROUP BY w.key, f.canonical_map_id
+	), last AS (
+	  SELECT canonical_map_id, max(day) AS last_played FROM map_daily GROUP BY 1
+	)
+	INSERT INTO map_stats
+	SELECT r.canonical_map_id, w.key, r.game_mode,
+	       COALESCE(u.player_hours, 0),
+	       CASE WHEN w.key IN ('24h', '7d', '30d') THEN COALESCE(u.prev_player_hours, 0) END,
+	       u.peak, u.peak_at, COALESCE(u.populated_hours, 0),
+	       u.populated_player_hours / NULLIF(u.populated_hours, 0),
+	       COALESCE(u.servers, 0), COALESCE(s.sessions, 0), s.median_minutes,
+	       r.first_seen, l.last_played, now()
+	FROM reported r
+	CROSS JOIN windows w
+	LEFT JOIN u ON u.canonical_map_id = r.canonical_map_id AND u.key = w.key
+	LEFT JOIN s ON s.canonical_map_id = r.canonical_map_id AND s.key = w.key
+	LEFT JOIN last l ON l.canonical_map_id = r.canonical_map_id
+	WHERE w.key = 'all' OR u.player_hours > 0 OR u.prev_player_hours > 0
+`
+
+const buildMapOverviewSQL = `
+	WITH totals AS (
+	  SELECT m.window_key, COALESCE(m.game_mode, -1) AS game_mode,
+	         count(*) FILTER (WHERE m.player_hours > 0) AS maps_played,
+	         sum(m.player_hours) AS player_hours,
+	         count(*) FILTER (WHERE m.first_seen >= w.since) AS new_maps,
+	         sum(m.player_hours) FILTER (WHERE m.first_seen >= now() - interval '30 days')
+	           / NULLIF(sum(m.player_hours), 0) AS share_fresh
+	  FROM map_stats m JOIN windows w ON w.key = m.window_key
+	  GROUP BY GROUPING SETS ((m.window_key, m.game_mode), (m.window_key))
+	), lengths AS (
+	  SELECT w.key AS window_key, COALESCE(r.game_mode, -1) AS game_mode,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY f.online_minutes) AS median_minutes,
+	         ARRAY[count(*) FILTER (WHERE online_minutes < 10),
+	               count(*) FILTER (WHERE online_minutes >= 10  AND online_minutes < 20),
+	               count(*) FILTER (WHERE online_minutes >= 20  AND online_minutes < 30),
+	               count(*) FILTER (WHERE online_minutes >= 30  AND online_minutes < 45),
+	               count(*) FILTER (WHERE online_minutes >= 45  AND online_minutes < 60),
+	               count(*) FILTER (WHERE online_minutes >= 60  AND online_minutes < 90),
+	               count(*) FILTER (WHERE online_minutes >= 90  AND online_minutes < 120),
+	               count(*) FILTER (WHERE online_minutes >= 120)]::int[] AS length_hist
+	  FROM windows w
+	  JOIN map_sessions_folded f ON w.since IS NULL OR f.ended >= w.since
+	  JOIN reported r ON r.canonical_map_id = f.canonical_map_id
+	  WHERE f.peak >= 2
+	  GROUP BY GROUPING SETS ((w.key, r.game_mode), (w.key))
+	), maps AS (
+	  SELECT COALESCE(game_mode, -1) AS game_mode, count(*) AS reported_maps
+	  FROM reported GROUP BY GROUPING SETS ((game_mode), ())
+	)
+	INSERT INTO map_overview
+	SELECT t.window_key, t.game_mode, m.reported_maps, t.maps_played, t.player_hours, t.new_maps,
+	       t.share_fresh, l.median_minutes, COALESCE(l.length_hist, '{0,0,0,0,0,0,0,0}'), now()
+	FROM totals t
+	JOIN maps m USING (game_mode)
+	LEFT JOIN lengths l USING (window_key, game_mode)
+`
+
+// BuildMapReport is step 4: it replaces map_stats and map_overview in one
+// transaction, so readers keep the old report until the new one is complete.
+// Maps with fewer than minPlays history rows are left out.
+func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, error) {
+	const op = "BuildMapReport"
+	var written int64
+	err := r.inTx(ctx, op, func(q querier) error {
+		for _, sql := range []string{
+			mapStatsLock,
+			fmt.Sprintf(reportedMapsSQL, minPlays),
+			reportWindowsSQL,
+			`DELETE FROM map_stats`,
+			buildMapStatsSQL,
+			`DELETE FROM map_overview`,
+			buildMapOverviewSQL,
+		} {
+			tag, err := r.exec(ctx, q, op, sql)
+			if err != nil {
+				return err
+			}
+			if sql == buildMapStatsSQL {
+				written = tag.RowsAffected()
+			}
+		}
+		return nil
+	})
+	return written, err
+}
+
+// wrapRead tags a failed read with its operation, and leaves nil alone.
+func wrapRead(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &OperationError{Operation: op, Err: err}
+}
