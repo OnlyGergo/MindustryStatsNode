@@ -32,6 +32,36 @@ func New(ctx context.Context, cfg config.DBConfig) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// NewBackground builds a separate two-connection pool for background jobs, so
+// they can never hold a connection polling needs. The limits keep a slow job
+// from piling up: it gives up on a lock quickly, stops a runaway statement, and
+// takes no parallel workers from other queries.
+func NewBackground(ctx context.Context, cfg config.DBConfig, name string) (*pgxpool.Pool, error) {
+	poolCfg, err := pgxpool.ParseConfig(cfg.DSN())
+	if err != nil {
+		return nil, fmt.Errorf("parse database config: %w", err)
+	}
+
+	poolCfg.MaxConns = 2
+	poolCfg.MinConns = 0
+	poolCfg.MaxConnIdleTime = 10 * time.Second
+	poolCfg.ConnConfig.ConnectTimeout = 30 * time.Second
+	for key, value := range map[string]string{
+		"application_name":                name,
+		"lock_timeout":                    "30s",
+		"statement_timeout":               "1h",
+		"max_parallel_workers_per_gather": "0",
+	} {
+		poolCfg.ConnConfig.RuntimeParams[key] = value
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return nil, fmt.Errorf("create %s connection pool: %w", name, err)
+	}
+	return pool, nil
+}
+
 // Init authenticates, warns when TimescaleDB is missing and runs the pending
 // migrations -- initDatabase() from backend/src/config/database.ts, which the
 // collector now owns.

@@ -17,6 +17,7 @@ import (
 var commands = map[string]func() error{
 	"backfill-list-history": backfillListHistory,
 	"healthcheck":           healthcheck,
+	"rebuild-map-stats":     rebuildMapStats,
 	"resubmit-fallback":     resubmitFallback,
 }
 

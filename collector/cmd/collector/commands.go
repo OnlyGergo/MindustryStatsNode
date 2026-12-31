@@ -16,6 +16,7 @@ import (
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/health"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/listhistory"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/logging"
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/mapstats"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/processor"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/repository"
 )
@@ -93,6 +94,16 @@ func resubmitFallback() error {
 			}
 		}
 		return err
+	})
+}
+
+// rebuildMapStats is `collector rebuild-map-stats`: one map stats cycle that
+// redoes usage from all history. The service does this by itself after a merge
+// or an exclusion; this is for old samples that arrived late. Safe to rerun, and
+// to run next to the live collector.
+func rebuildMapStats() error {
+	return withRepository(func(ctx context.Context, cfg config.Config, repo *repository.Repository) error {
+		return mapstats.New(cfg.MapStats, repo).Cycle(ctx, true)
 	})
 }
 
