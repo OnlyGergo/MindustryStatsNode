@@ -118,9 +118,15 @@ func TestAgainstPostgres(t *testing.T) {
 	if got := scalar[int](t, pool, `SELECT canonical_map_id FROM map_canonical WHERE map_id = 2`); got != 1 {
 		t.Errorf("Foo/x grouped under %d, want 1", got)
 	}
+	// Up to each server's last session, since a row that finished over an hour
+	// ago may belong to a match that has not.  That last one can't be far back:
+	// runs are at most 90 minutes.
 	const missingRows = `
-		SELECT (SELECT count(*) FROM server_maps_history WHERE valid_to < now() - interval '1 hour')
-		     - (SELECT sum(history_rows) FROM map_sessions)`
+		WITH last AS (SELECT server_id, max(ended) AS ended FROM map_sessions GROUP BY server_id)
+		SELECT abs((SELECT count(*) FROM server_maps_history h JOIN last USING (server_id) WHERE h.valid_from < last.ended)
+		         - (SELECT sum(history_rows) FROM map_sessions))
+		     + (SELECT count(*) FROM servers s LEFT JOIN last ON last.server_id = s.id
+		        WHERE last.ended IS NULL OR last.ended < now() - interval '3 hours')`
 	zero("finished history rows not in a session", missingRows)
 	zero("sessions with the wrong length or no peak",
 		`SELECT count(*) FROM map_sessions WHERE canonical_map_id <> 6 AND (online_minutes NOT BETWEEN 40 AND 50 OR peak IS NULL)`)
