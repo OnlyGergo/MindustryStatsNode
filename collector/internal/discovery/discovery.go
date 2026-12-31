@@ -41,12 +41,12 @@ type serverListElement struct {
 type Discovery struct {
 	cfg    config.DiscoveryConfig
 	repo   *repository.Repository
-	geo    *geoip.Lookup
+	geo    []*geoip.Lookup
 	client *http.Client
 	log    *slog.Logger
 }
 
-func New(cfg config.DiscoveryConfig, repo *repository.Repository, geo *geoip.Lookup) *Discovery {
+func New(cfg config.DiscoveryConfig, repo *repository.Repository, geo ...*geoip.Lookup) *Discovery {
 	return &Discovery{
 		cfg:    cfg,
 		repo:   repo,
@@ -112,7 +112,7 @@ func (d *Discovery) RefreshServerList(ctx context.Context) error {
 
 		for _, group := range groups {
 			for _, address := range group.Address {
-				host, port := splitAddress(address)
+				host, port := SplitAddress(address)
 				if host == "" {
 					d.log.Debug("Skipping empty address", "url", serverlist.URL, "group", group.Name)
 					continue
@@ -143,10 +143,12 @@ func (d *Discovery) RefreshServerList(ctx context.Context) error {
 		return err
 	}
 
-	// The mmdb file is refreshed externally; re-opening it here is what picks
-	// that up without a restart.
-	if err := d.geo.Reload(); err != nil {
-		d.log.Warn("Failed to reload geoip database", "err", err)
+	// The mmdb files are refreshed externally; re-opening them here is what
+	// picks that up without a restart.
+	for _, geo := range d.geo {
+		if err := geo.Reload(); err != nil {
+			d.log.Warn("Failed to reload geoip database", "err", err)
+		}
 	}
 
 	d.log.Info("Server list refresh complete",
@@ -188,12 +190,13 @@ func (d *Discovery) fetch(ctx context.Context, url string) ([]serverListElement,
 	return groups, nil
 }
 
-// splitAddress parses a "host" or "host:port" entry.
+// SplitAddress parses a "host" or "host:port" entry. listhistory uses it too,
+// so an address read from an old list version matches the row discovery made.
 //
 // Deliberately matching the TS: it split on every ':' and read element [1], so
 // the port of a bracketless IPv6 address is whatever sits between the first two
 // colons -- which parses as no port and falls back to the default.
-func splitAddress(address string) (host string, port int) {
+func SplitAddress(address string) (host string, port int) {
 	if !strings.Contains(address, ":") {
 		return strings.TrimSpace(address), defaultPort
 	}

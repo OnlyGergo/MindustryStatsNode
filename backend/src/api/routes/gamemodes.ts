@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia';
-import { getGamemodeList, getServerShareByGamemode } from '../../repositories/GlobalStatsRepository.js';
+import { getGamemodeList } from '../../repositories/global/gamemodeList.js';
+import { getServerShareByGamemode } from '../../repositories/global/gamemodeServerShare.js';
 import { removeColorsFromMindustry } from '../../../../common/Mindustry.js';
 import { type ServerShareEntry } from '../../../../common/models/GlobalStatsTypes.js';
 import { ApiPacker } from '../../../../common/Packer.js';
@@ -29,10 +30,8 @@ export const gamemodeRoutes = new Elysia({ prefix: '/api/gamemodes' })
   })
 
   .get('/:modeId/servers', async ({ params, query }) => {
-    const { hoursBack, bucketMinutes, startDate, endDate } = resolveRange(
-      query.range, parseTimestamp(query.startDate), parseTimestamp(query.endDate));
-
-    const serverShare = await getServerShareByGamemode(params.modeId, hoursBack, bucketMinutes, startDate, endDate);
+    const range = resolveRange(query.range, parseTimestamp(query.startDate), parseTimestamp(query.endDate));
+    const serverShare = await getServerShareByGamemode(params.modeId, range);
 
     return ApiPacker.pack(serverShare.map((item): ServerShareEntry => ({
       ...item,

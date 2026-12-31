@@ -50,11 +50,13 @@ const ServerListPanel: React.FC<ServerListPanelProps> = ({ mobileVisible }) => {
     searchTerm,
     isGrouped,
     hideInactiveEnabled,
+    showHubs,
     sortCriteria,
     sortDirection,
     setSearchTerm,
     toggleGrouping,
     toggleHideInactive,
+    toggleHubs,
     handleSortChange,
     sortOptions,
   } = useServerList(rawServers);
@@ -115,6 +117,8 @@ const ServerListPanel: React.FC<ServerListPanelProps> = ({ mobileVisible }) => {
             onToggleGrouping={toggleGrouping}
             hideInactiveEnabled={hideInactiveEnabled}
             onToggleHideInactive={toggleHideInactive}
+            showHubs={showHubs}
+            onToggleHubs={toggleHubs}
             sortOptions={sortOptions}
             sortCriteria={sortCriteria}
             sortDirection={sortDirection}

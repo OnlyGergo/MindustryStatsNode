@@ -8,13 +8,18 @@
     "common"
   ],
   "scripts": {
+    "predev": "bun scripts/write-version.ts",
     "dev": "bun run --filter 'mindustry-stats' --filter 'mindustry-stats-react' dev",
     "dev:backend": "bun run --filter 'mindustry-stats' dev",
     "dev:frontend": "bun run --filter 'mindustry-stats-react' dev",
+    "prebuild": "bun scripts/write-version.ts",
     "build": "bun run --filter 'mindustry-stats-react' build",
+    "prestart": "bun scripts/write-version.ts",
     "start": "bun backend/src/index.ts",
+    "pretest": "bun scripts/write-version.ts",
     "test": "bun run --filter 'mindustry-stats' test",
     "lint": "bun run --filter 'mindustry-stats-react' lint",
+    "pretypecheck": "bun scripts/write-version.ts",
     "typecheck": "cd backend && bunx tsc --noEmit",
     "icons": "node scripts/generate-icons.cjs"
   }

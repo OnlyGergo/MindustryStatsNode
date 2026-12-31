@@ -2,13 +2,8 @@ import { useMemo } from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { NetworkServerHistory } from "../../../../common/models/serverData.ts";
-import {
-  buildShareSeries,
-  buildStackedData,
-  buildTimeAxes,
-  countTicks,
-  SHARE_OTHER_LABEL,
-} from "../../util/chartHelpers.ts";
+import { buildTimeAxes, countTicks } from "../../util/chartHelpers.ts";
+import { buildShareSeries, buildStackedData, SHARE_OTHER_LABEL } from "../../util/shareChart.ts";
 import { removeColors } from "../../util/mindustry.ts";
 import { useUPlot } from "../../hooks/useUPlot.ts";
 import { labelColor } from "../../util/themeColors.ts";

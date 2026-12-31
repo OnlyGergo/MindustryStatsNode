@@ -54,7 +54,7 @@ type SsrHandler = (request: Request) => Promise<Response>;
 /**
  * Where the production frontend build lives: FRONTEND_DIST if set, else
  * `frontend/dist` next to this package - true both in the repo and in the
- * build.sh release layout, so a `bun run build` needs no copying.
+ * container image, so a `bun run build` needs no copying.
  */
 function resolveFrontendDist(): string {
   if (process.env.FRONTEND_DIST) return path.resolve(process.env.FRONTEND_DIST);

@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/collector"
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/geoip"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/poller"
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/repository"
 )
 
 func online(serverID int, at time.Time, mutate func(*poller.ServerData)) collector.RawServerData {
@@ -156,6 +158,25 @@ func TestBuildBatchCollectsCountryCodes(t *testing.T) {
 	}
 	if b.countries[0].ServerID != 1 || b.countries[0].CountryCode != "US" {
 		t.Errorf("country entry = %+v, want server 1 at its newest code", b.countries[0])
+	}
+}
+
+func TestBuildBatchCollectsLocations(t *testing.T) {
+	base := time.UnixMilli(1_700_000_000_000)
+
+	b := buildBatch([]collector.RawServerData{
+		online(1, base.Add(time.Second), func(d *poller.ServerData) {
+			d.Location = &geoip.Coordinates{Latitude: 50.1, Longitude: 8.7}
+		}),
+		online(1, base, func(d *poller.ServerData) {
+			d.Location = &geoip.Coordinates{Latitude: 1, Longitude: 2}
+		}),
+		online(2, base, nil), // unknown to the city database: nothing to write
+	})
+
+	want := repository.LocationUpdate{ServerID: 1, Latitude: 50.1, Longitude: 8.7}
+	if len(b.locations) != 1 || b.locations[0] != want {
+		t.Errorf("locations = %+v, want only %+v", b.locations, want)
 	}
 }
 

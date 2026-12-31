@@ -18,15 +18,15 @@ go build -o collector ./cmd/collector
 ./collector
 ```
 
-Run it from the repository root (or set `MIGRATIONS_DIR`) so it finds
-`backend/migrations`, and give it the same `.env` the backend uses — `.env`,
-`backend/.env` and `../backend/.env` are all read, and `ENV_FILE` overrides
-that search.
+Run it from `collector/` (or set `MIGRATIONS_DIR`) so it finds `migrations`.
+
+The container image (`docker build collector`) needs no env file. For local runs
+`.env`, `backend/.env` and `../backend/.env` are still read if present, and
+`ENV_FILE` overrides that search.
 
 ## Configuration
 
-Same variable names the TypeScript services read, so a deployment keeps its
-existing `.env`.
+Same variable names the TypeScript services read, set as environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -42,6 +42,7 @@ existing `.env`.
 | `RAW_QUEUE_CAPACITY` | `100000` | Bound on the queue between pollers and writer |
 | `MIGRATIONS_DIR` | first of `backend/migrations`, `../backend/migrations`, `migrations` | SQL migrations |
 | `GEOIP_MMDB_PATH` | `./geoip/country.mmdb` | Country database, refreshed out of band; re-opened at the end of every discovery cycle |
+| `GEOIP_CITY_MMDB_PATH` | `./geoip/city.mmdb` | City database for `servers.latitude`/`longitude` (the `/locations` map); re-opened like the country one. MaxMind/DB-IP (`location.latitude`) and flat (`latitude`) layouts both work |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `LOG_DIR` | `./logs` | Daily files `collector-<date>.log` (all levels) and `collector-error-<date>.log` (errors only); `off` disables |
 | `LOG_RETAIN_DAYS` | `7` | Days of all-level logs kept |
@@ -51,8 +52,8 @@ existing `.env`.
 A migration whose first line is `--no-tran` has to be run by hand: the
 collector reports it and exits without starting, exactly as `database.ts` did.
 
-A missing mmdb is not fatal — lookups return no country code until a readable
-file appears.
+A missing mmdb is not fatal — lookups return no country code (or no
+coordinates, for the city file) until a readable file appears.
 
 ## Dry run
 

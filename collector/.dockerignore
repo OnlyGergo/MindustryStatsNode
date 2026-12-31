@@ -1,0 +1,7 @@
+dist
+logs
+geoip
+.env
+.env.*
+collector
+collector-*

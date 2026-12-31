@@ -8,6 +8,7 @@
 import sequelize from '../config/database.js';
 import { QueryTypes } from 'sequelize';
 import { canonicalJoin, canonicalOfSql, EXCLUDED_FAMILIES_SQL, LIVE_MEMBER_SQL, notExcludedRootSql } from './canonicalIdentity.js';
+import { MINDUSTRY_COLOUR_TAG_POSIX } from '../../../common/Mindustry.js';
 import { hubKeywordPattern } from '../../../common/hubKeywords.js';
 import type { HubFamily, HubMatchField } from '../../../common/models/admin.js';
 
@@ -16,7 +17,7 @@ const SUGGESTION_LIMIT = 200;
 const ms = (d: Date | string | null): number | null => (d == null ? null : new Date(d).getTime());
 
 /** Strips Mindustry colour tags so `[accent]Hub` matches. */
-const stripTags = (col: string) => `regexp_replace(${col}, '\\[[^\\]]*\\]', '', 'g')`;
+const stripTags = (col: string) => `regexp_replace(${col}, '${MINDUSTRY_COLOUR_TAG_POSIX}', '', 'gi')`;
 
 /**
  * One row per family whose root satisfies `rootFilter` (sees `root`): live

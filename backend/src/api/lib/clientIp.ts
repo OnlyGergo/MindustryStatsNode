@@ -43,7 +43,7 @@ export interface ProxyTrust {
 }
 
 function parseProxyTrust(env: NodeJS.ProcessEnv): ProxyTrust {
-  const list = (env.TRUSTED_PROXY_IPS ?? '127.0.0.1,::1')
+  const list = (env.TRUSTED_PROXY_IPS || '127.0.0.1,::1')
     .split(',')
     .map(normalizeIp)
     .filter(Boolean)

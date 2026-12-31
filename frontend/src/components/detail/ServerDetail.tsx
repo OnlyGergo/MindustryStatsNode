@@ -25,12 +25,15 @@ import { removeColors } from "../../util/mindustry.ts";
 import Panel from "../ui/Panel.tsx";
 import PageHead from "../ui/PageHead.tsx";
 import StatStrip, { type StatItem } from "../ui/StatStrip.tsx";
+import TimelineList from "../timeline/TimelineList.tsx";
+import type { TimelineEvent } from "../../../../common/models/timeline.ts";
 
 // Below the fold, so fetched after hydration rather than holding up SSR.
 // The tables search client-side, so take the newest 100 of each in one go.
 const HISTORY_LIMIT = 100;
 const parseMaps = (json: unknown) => json as ServerMapData[];
 const parseMotds = (json: unknown) => json as ServerMotdData[];
+const parseTimeline = (json: unknown) => json as TimelineEvent[];
 
 const ServerDetail: React.FC<{
   serverDataElement: ServerDetails & ServerElement;
@@ -64,6 +67,11 @@ const ServerDetail: React.FC<{
     `/api/servers/${serverDataElement.id}/motd-history?perPage=${HISTORY_LIMIT}`,
     parseMotds,
     "Failed to load MOTD history",
+  );
+  const timeline = useChartData(
+    `/api/servers/${serverDataElement.id}/timeline`,
+    parseTimeline,
+    "Failed to load timeline",
   );
 
   const peaks = serverDataElement.playerPeaks;
@@ -179,6 +187,15 @@ const ServerDetail: React.FC<{
             <MotdHistoryTable motdHistory={motds.data ?? []} loading={motds.loading} error={motds.error} />
           </Panel>
         </div>
+
+        <Panel title="Timeline">
+          <TimelineList
+            events={timeline.data ?? []}
+            loading={timeline.loading}
+            error={timeline.error}
+            empty="No server list history for this server yet."
+          />
+        </Panel>
       </div>
     </div>
   );

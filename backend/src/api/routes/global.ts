@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia';
 import { getGlobalPlayerHistory } from '../../repositories/StatsRepository.js';
-import { getGlobalGamemodeHistory } from '../../repositories/GlobalStatsRepository.js';
+import { getGlobalGamemodeHistory } from '../../repositories/global/gamemodeHistory.js';
+import { getGlobalNetworkHistory } from '../../repositories/global/networkHistory.js';
 import { ApiPacker } from '../../../../common/Packer.js';
 import { StrictHistoryQuery, StrictRangeQuery } from '../lib/schemas.js';
 import { parseTimestamp, rangeKey, resolveRange } from '../lib/timeRange.js';
@@ -16,11 +17,16 @@ const logger = createLogger('Api');
 const STALE_MS = 60 * 60_000;
 const logRefreshError = (error: unknown, key: string) => logger.warn(`Background refresh of ${key} failed:`, error);
 
-const gamemodeHistory = async ({ query }: { query: { range?: string; startDate?: string; endDate?: string } }) => {
-  const { hoursBack, bucketMinutes, startDate, endDate } = resolveRange(
-    query.range, parseTimestamp(query.startDate), parseTimestamp(query.endDate));
-  return getGlobalGamemodeHistory(hoursBack, bucketMinutes, startDate, endDate);
-};
+type HistoryQuery = { query: { range?: string; startDate?: string; endDate?: string } };
+
+const rangeOf = (query: HistoryQuery['query']) =>
+  resolveRange(query.range, parseTimestamp(query.startDate), parseTimestamp(query.endDate));
+
+const gamemodeHistory = async ({ query }: HistoryQuery) => getGlobalGamemodeHistory(rangeOf(query));
+const networkHistory = async ({ query }: HistoryQuery) => getGlobalNetworkHistory(rangeOf(query));
+
+const historyCacheKey = ({ path, query }: { path: string; query: HistoryQuery['query'] }) =>
+  `${path}:${rangeKey(query.range, query.startDate, query.endDate)}`;
 
 export const globalRoutes = new Elysia({ prefix: '/api/global' })
   .get('/history', async ({ query }) => {
@@ -38,7 +44,17 @@ export const globalRoutes = new Elysia({ prefix: '/api/global' })
     query: StrictHistoryQuery,
     ...withCache({
       ttlMs: 600_000, // 10 minutes TTL
-      getKey: ({ path, query }) => `${path}:${rangeKey(query.range, query.startDate, query.endDate)}`,
+      getKey: historyCacheKey,
       staleWhileRevalidate: { staleMs: STALE_MS, refresh: gamemodeHistory, onError: logRefreshError },
+    }),
+  })
+
+  // Columnar like /gamemode-history (NetworkHistory). Not stale-while-revalidate:
+  // no SSR page waits on it.
+  .get('/network-history', networkHistory, {
+    query: StrictHistoryQuery,
+    ...withCache({
+      ttlMs: 600_000, // 10 minutes TTL
+      getKey: historyCacheKey,
     }),
   });

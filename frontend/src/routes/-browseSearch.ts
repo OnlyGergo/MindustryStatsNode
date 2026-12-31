@@ -9,6 +9,8 @@ export interface BrowseSearch {
   grouped: boolean;
   /** true = show inactive servers (the old `hideInactiveEnabled` is `!inactive`). */
   inactive: boolean;
+  /** true = list servers marked as hubs (`aggregateExclude`) too. */
+  hubs: boolean;
 }
 
 // `dir` has a fixed default (not per-sort) so stripping stays consistent.
@@ -18,6 +20,7 @@ export const BROWSE_SEARCH_DEFAULTS: BrowseSearch = {
   dir: 'desc',
   grouped: true,
   inactive: false,
+  hubs: false,
 };
 
 /** The keys every `_browse` link carries forward (see the middleware in `_browse.tsx`). */
@@ -42,5 +45,6 @@ export const parseBrowseSearch = (input: Partial<Record<keyof BrowseSearch, unkn
     dir,
     grouped: parseBool(input.grouped, d.grouped),
     inactive: parseBool(input.inactive, d.inactive),
+    hubs: parseBool(input.hubs, d.hubs),
   };
 };

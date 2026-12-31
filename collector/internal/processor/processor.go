@@ -96,6 +96,7 @@ type batch struct {
 	motds           []repository.MotdEntry
 	maps            []repository.MapEntry
 	countries       []repository.CountryUpdate
+	locations       []repository.LocationUpdate
 	resolvedIPs     []repository.ResolvedIPUpdate
 }
 
@@ -120,6 +121,7 @@ func buildBatch(raws []collector.RawServerData) batch {
 		motds     = newOrderedByServer[repository.MotdEntry]()
 		maps      = newOrderedByServer[repository.MapEntry]()
 		countries = newOrderedByServer[repository.CountryUpdate]()
+		locations = newOrderedByServer[repository.LocationUpdate]()
 		resolved  = newOrderedByServer[repository.ResolvedIPUpdate]()
 
 		result batch
@@ -164,10 +166,20 @@ func buildBatch(raws []collector.RawServerData) batch {
 			})
 		}
 
+		if data.Location != nil {
+			locations.set(raw.ServerID, repository.LocationUpdate{
+				ServerID:  raw.ServerID,
+				Latitude:  data.Location.Latitude,
+				Longitude: data.Location.Longitude,
+			})
+		}
+
 		if data.ResolvedIP.IsValid() {
 			resolved.set(raw.ServerID, repository.ResolvedIPUpdate{
 				ServerID:   raw.ServerID,
 				ResolvedIP: data.ResolvedIP.String(),
+				// Zero only from callers that build ServerData by hand.
+				ResolvedPort: resolvedPort(data.ResolvedPort, raw.Port),
 			})
 		}
 
@@ -188,6 +200,7 @@ func buildBatch(raws []collector.RawServerData) batch {
 	result.motds = motds.all()
 	result.maps = maps.all()
 	result.countries = countries.all()
+	result.locations = locations.all()
 	result.resolvedIPs = resolved.all()
 	return result
 }
@@ -213,11 +226,12 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 		lastSeenErr, motdErr error
 		mapErr, countryErr   error
 		resolvedErr          error
+		locationErr          error
 		motdRegistry         map[int]int
 		mapRegistry          map[int]int
 	)
 
-	wg.Add(5)
+	wg.Add(6)
 	go func() {
 		defer wg.Done()
 		lastSeenErr = p.repo.BulkUpdateLastSeen(ctx, onlineServerIDs)
@@ -236,6 +250,10 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 	}()
 	go func() {
 		defer wg.Done()
+		locationErr = p.repo.BulkUpdateLocations(ctx, b.locations)
+	}()
+	go func() {
+		defer wg.Done()
 		resolvedErr = p.repo.BulkUpdateResolvedIPs(ctx, b.resolvedIPs)
 	}()
 	wg.Wait()
@@ -244,6 +262,7 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 	p.reportFailure(motdErr, "MOTD history write", slog.Int("entries", len(motdEntries)))
 	p.reportFailure(mapErr, "map history write", slog.Int("entries", len(mapEntries)))
 	p.reportFailure(countryErr, "country code update", slog.Int("entries", len(b.countries)))
+	p.reportFailure(locationErr, "location update", slog.Int("entries", len(b.locations)))
 	p.reportFailure(resolvedErr, "resolved IP update", slog.Int("entries", len(b.resolvedIPs)))
 
 	// A failed registry write leaves its IDs null rather than blocking the
@@ -313,4 +332,12 @@ func int32Ptr(v int32) *int32 { return &v }
 func intPtr(v int) *int       { return &v }
 func stringPtr(v string) *string {
 	return &v
+}
+
+// resolvedPort is the port that answered, falling back to the listed one.
+func resolvedPort(answered, listed int) int {
+	if answered > 0 {
+		return answered
+	}
+	return listed
 }

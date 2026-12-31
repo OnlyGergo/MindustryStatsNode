@@ -13,14 +13,18 @@ import { Route as BrowseRouteImport } from './routes/_browse'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BrowseIndexRouteImport } from './routes/_browse/index'
 import { Route as BrowseGlobalRouteImport } from './routes/_browse/global'
+import { Route as BrowseHistoryRouteImport } from './routes/_browse/history'
 import { Route as BrowseInactiveRouteImport } from './routes/_browse/inactive'
 import { Route as BrowseLeaderboardRouteImport } from './routes/_browse/leaderboard'
+import { Route as BrowseLocationsRouteImport } from './routes/_browse/locations'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminHubsRouteImport } from './routes/admin/hubs'
 import { Route as AdminImagesRouteImport } from './routes/admin/images'
 import { Route as AdminMergesRouteImport } from './routes/admin/merges'
 import { Route as AdminOwnersRouteImport } from './routes/admin/owners'
 import { Route as AdminReportsRouteImport } from './routes/admin/reports'
+import { Route as BrowseGlobalIndexRouteImport } from './routes/_browse/global/index'
+import { Route as BrowseGlobalNetworksRouteImport } from './routes/_browse/global/networks'
 import { Route as BrowseNetworkNetworkIdRouteImport } from './routes/_browse/network.$networkId'
 import { Route as BrowseServerServerIdRouteImport } from './routes/_browse/server.$serverId'
 import { Route as BrowseWrappedYearRouteImport } from './routes/_browse/wrapped.$year'
@@ -44,6 +48,11 @@ const BrowseGlobalRoute = BrowseGlobalRouteImport.update({
   path: '/global',
   getParentRoute: () => BrowseRoute,
 } as any)
+const BrowseHistoryRoute = BrowseHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => BrowseRoute,
+} as any)
 const BrowseInactiveRoute = BrowseInactiveRouteImport.update({
   id: '/inactive',
   path: '/inactive',
@@ -52,6 +61,11 @@ const BrowseInactiveRoute = BrowseInactiveRouteImport.update({
 const BrowseLeaderboardRoute = BrowseLeaderboardRouteImport.update({
   id: '/leaderboard',
   path: '/leaderboard',
+  getParentRoute: () => BrowseRoute,
+} as any)
+const BrowseLocationsRoute = BrowseLocationsRouteImport.update({
+  id: '/locations',
+  path: '/locations',
   getParentRoute: () => BrowseRoute,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -84,6 +98,16 @@ const AdminReportsRoute = AdminReportsRouteImport.update({
   path: '/reports',
   getParentRoute: () => AdminRoute,
 } as any)
+const BrowseGlobalIndexRoute = BrowseGlobalIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => BrowseGlobalRoute,
+} as any)
+const BrowseGlobalNetworksRoute = BrowseGlobalNetworksRouteImport.update({
+  id: '/networks',
+  path: '/networks',
+  getParentRoute: () => BrowseGlobalRoute,
+} as any)
 const BrowseNetworkNetworkIdRoute = BrowseNetworkNetworkIdRouteImport.update({
   id: '/network/$networkId',
   path: '/network/$networkId',
@@ -103,23 +127,28 @@ const BrowseWrappedYearRoute = BrowseWrappedYearRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof BrowseIndexRoute
   '/admin': typeof AdminRouteWithChildren
-  '/global': typeof BrowseGlobalRoute
+  '/global': typeof BrowseGlobalRouteWithChildren
+  '/history': typeof BrowseHistoryRoute
   '/inactive': typeof BrowseInactiveRoute
   '/leaderboard': typeof BrowseLeaderboardRoute
+  '/locations': typeof BrowseLocationsRoute
   '/admin/hubs': typeof AdminHubsRoute
   '/admin/images': typeof AdminImagesRoute
   '/admin/merges': typeof AdminMergesRoute
   '/admin/owners': typeof AdminOwnersRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/': typeof AdminIndexRoute
+  '/global/networks': typeof BrowseGlobalNetworksRoute
   '/network/$networkId': typeof BrowseNetworkNetworkIdRoute
   '/server/$serverId': typeof BrowseServerServerIdRoute
   '/wrapped/$year': typeof BrowseWrappedYearRoute
+  '/global/': typeof BrowseGlobalIndexRoute
 }
 export interface FileRoutesByTo {
-  '/global': typeof BrowseGlobalRoute
+  '/history': typeof BrowseHistoryRoute
   '/inactive': typeof BrowseInactiveRoute
   '/leaderboard': typeof BrowseLeaderboardRoute
+  '/locations': typeof BrowseLocationsRoute
   '/admin/hubs': typeof AdminHubsRoute
   '/admin/images': typeof AdminImagesRoute
   '/admin/merges': typeof AdminMergesRoute
@@ -127,17 +156,21 @@ export interface FileRoutesByTo {
   '/admin/reports': typeof AdminReportsRoute
   '/': typeof BrowseIndexRoute
   '/admin': typeof AdminIndexRoute
+  '/global/networks': typeof BrowseGlobalNetworksRoute
   '/network/$networkId': typeof BrowseNetworkNetworkIdRoute
   '/server/$serverId': typeof BrowseServerServerIdRoute
   '/wrapped/$year': typeof BrowseWrappedYearRoute
+  '/global': typeof BrowseGlobalIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_browse': typeof BrowseRouteWithChildren
   '/admin': typeof AdminRouteWithChildren
-  '/_browse/global': typeof BrowseGlobalRoute
+  '/_browse/global': typeof BrowseGlobalRouteWithChildren
+  '/_browse/history': typeof BrowseHistoryRoute
   '/_browse/inactive': typeof BrowseInactiveRoute
   '/_browse/leaderboard': typeof BrowseLeaderboardRoute
+  '/_browse/locations': typeof BrowseLocationsRoute
   '/admin/hubs': typeof AdminHubsRoute
   '/admin/images': typeof AdminImagesRoute
   '/admin/merges': typeof AdminMergesRoute
@@ -145,9 +178,11 @@ export interface FileRoutesById {
   '/admin/reports': typeof AdminReportsRoute
   '/_browse/': typeof BrowseIndexRoute
   '/admin/': typeof AdminIndexRoute
+  '/_browse/global/networks': typeof BrowseGlobalNetworksRoute
   '/_browse/network/$networkId': typeof BrowseNetworkNetworkIdRoute
   '/_browse/server/$serverId': typeof BrowseServerServerIdRoute
   '/_browse/wrapped/$year': typeof BrowseWrappedYearRoute
+  '/_browse/global/': typeof BrowseGlobalIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -155,22 +190,27 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/global'
+    | '/history'
     | '/inactive'
     | '/leaderboard'
+    | '/locations'
     | '/admin/hubs'
     | '/admin/images'
     | '/admin/merges'
     | '/admin/owners'
     | '/admin/reports'
     | '/admin/'
+    | '/global/networks'
     | '/network/$networkId'
     | '/server/$serverId'
     | '/wrapped/$year'
+    | '/global/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/global'
+    | '/history'
     | '/inactive'
     | '/leaderboard'
+    | '/locations'
     | '/admin/hubs'
     | '/admin/images'
     | '/admin/merges'
@@ -178,16 +218,20 @@ export interface FileRouteTypes {
     | '/admin/reports'
     | '/'
     | '/admin'
+    | '/global/networks'
     | '/network/$networkId'
     | '/server/$serverId'
     | '/wrapped/$year'
+    | '/global'
   id:
     | '__root__'
     | '/_browse'
     | '/admin'
     | '/_browse/global'
+    | '/_browse/history'
     | '/_browse/inactive'
     | '/_browse/leaderboard'
+    | '/_browse/locations'
     | '/admin/hubs'
     | '/admin/images'
     | '/admin/merges'
@@ -195,9 +239,11 @@ export interface FileRouteTypes {
     | '/admin/reports'
     | '/_browse/'
     | '/admin/'
+    | '/_browse/global/networks'
     | '/_browse/network/$networkId'
     | '/_browse/server/$serverId'
     | '/_browse/wrapped/$year'
+    | '/_browse/global/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -235,6 +281,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BrowseGlobalRouteImport
       parentRoute: typeof BrowseRoute
     }
+    '/_browse/history': {
+      id: '/_browse/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof BrowseHistoryRouteImport
+      parentRoute: typeof BrowseRoute
+    }
     '/_browse/inactive': {
       id: '/_browse/inactive'
       path: '/inactive'
@@ -247,6 +300,13 @@ declare module '@tanstack/react-router' {
       path: '/leaderboard'
       fullPath: '/leaderboard'
       preLoaderRoute: typeof BrowseLeaderboardRouteImport
+      parentRoute: typeof BrowseRoute
+    }
+    '/_browse/locations': {
+      id: '/_browse/locations'
+      path: '/locations'
+      fullPath: '/locations'
+      preLoaderRoute: typeof BrowseLocationsRouteImport
       parentRoute: typeof BrowseRoute
     }
     '/admin/': {
@@ -291,6 +351,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminReportsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_browse/global/': {
+      id: '/_browse/global/'
+      path: '/'
+      fullPath: '/global/'
+      preLoaderRoute: typeof BrowseGlobalIndexRouteImport
+      parentRoute: typeof BrowseGlobalRoute
+    }
+    '/_browse/global/networks': {
+      id: '/_browse/global/networks'
+      path: '/networks'
+      fullPath: '/global/networks'
+      preLoaderRoute: typeof BrowseGlobalNetworksRouteImport
+      parentRoute: typeof BrowseGlobalRoute
+    }
     '/_browse/network/$networkId': {
       id: '/_browse/network/$networkId'
       path: '/network/$networkId'
@@ -315,10 +389,26 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface BrowseGlobalRouteChildren {
+  BrowseGlobalNetworksRoute: typeof BrowseGlobalNetworksRoute
+  BrowseGlobalIndexRoute: typeof BrowseGlobalIndexRoute
+}
+
+const BrowseGlobalRouteChildren: BrowseGlobalRouteChildren = {
+  BrowseGlobalNetworksRoute: BrowseGlobalNetworksRoute,
+  BrowseGlobalIndexRoute: BrowseGlobalIndexRoute,
+}
+
+const BrowseGlobalRouteWithChildren = BrowseGlobalRoute._addFileChildren(
+  BrowseGlobalRouteChildren,
+)
+
 interface BrowseRouteChildren {
-  BrowseGlobalRoute: typeof BrowseGlobalRoute
+  BrowseGlobalRoute: typeof BrowseGlobalRouteWithChildren
+  BrowseHistoryRoute: typeof BrowseHistoryRoute
   BrowseInactiveRoute: typeof BrowseInactiveRoute
   BrowseLeaderboardRoute: typeof BrowseLeaderboardRoute
+  BrowseLocationsRoute: typeof BrowseLocationsRoute
   BrowseIndexRoute: typeof BrowseIndexRoute
   BrowseNetworkNetworkIdRoute: typeof BrowseNetworkNetworkIdRoute
   BrowseServerServerIdRoute: typeof BrowseServerServerIdRoute
@@ -326,9 +416,11 @@ interface BrowseRouteChildren {
 }
 
 const BrowseRouteChildren: BrowseRouteChildren = {
-  BrowseGlobalRoute: BrowseGlobalRoute,
+  BrowseGlobalRoute: BrowseGlobalRouteWithChildren,
+  BrowseHistoryRoute: BrowseHistoryRoute,
   BrowseInactiveRoute: BrowseInactiveRoute,
   BrowseLeaderboardRoute: BrowseLeaderboardRoute,
+  BrowseLocationsRoute: BrowseLocationsRoute,
   BrowseIndexRoute: BrowseIndexRoute,
   BrowseNetworkNetworkIdRoute: BrowseNetworkNetworkIdRoute,
   BrowseServerServerIdRoute: BrowseServerServerIdRoute,

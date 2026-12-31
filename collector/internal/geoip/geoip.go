@@ -1,4 +1,5 @@
-// Package geoip resolves an IP to a 2-letter country code.
+// Package geoip resolves an IP to a 2-letter country code or, with a city
+// database, to approximate coordinates.  Each Lookup wraps one .mmdb file.
 //
 // Replaces backend/src/utils/countryLookup.ts, which used ip3country's bundled
 // dataset.  Here the database is an external .mmdb file refreshed out of band;
@@ -27,12 +28,12 @@ type Lookup struct {
 }
 
 // New opens the database.  A missing or broken file is not fatal -- the country
-// code is decoration on a server row, so lookups just return "" until a Reload
-// finds a usable file.
+// code and location are decoration on a server row, so lookups just come back
+// empty until a Reload finds a usable file.
 func New(path string) *Lookup {
 	l := &Lookup{path: path, log: logging.New("GeoIP")}
 	if err := l.Reload(); err != nil {
-		l.log.Warn("country lookup unavailable; country codes will be empty", "path", path, "err", err)
+		l.log.Warn("geoip database unavailable; its lookups will be empty", "path", path, "err", err)
 	}
 	return l
 }
@@ -56,7 +57,7 @@ func (l *Lookup) Reload() error {
 		}
 	}
 
-	l.log.Info("country lookup initialized", "path", l.path)
+	l.log.Info("geoip database opened", "path", l.path)
 	return nil
 }
 
@@ -84,6 +85,65 @@ func (l *Lookup) Country(addr netip.Addr) string {
 		return ""
 	}
 	return isoCode
+}
+
+// Coordinates is a WGS84 position in degrees.
+type Coordinates struct {
+	Latitude  float64
+	Longitude float64
+}
+
+// cityRecord covers both layouts city databases come in: nested under
+// "location" (MaxMind, DB-IP) and flat (ip-location-db).  Pointers tell a
+// missing value from a real 0.
+type cityRecord struct {
+	Location struct {
+		Latitude  *float64 `maxminddb:"latitude"`
+		Longitude *float64 `maxminddb:"longitude"`
+	} `maxminddb:"location"`
+	Latitude  *float64 `maxminddb:"latitude"`
+	Longitude *float64 `maxminddb:"longitude"`
+}
+
+func (r cityRecord) coordinates() *Coordinates {
+	lat, lon := r.Location.Latitude, r.Location.Longitude
+	if lat == nil || lon == nil {
+		lat, lon = r.Latitude, r.Longitude
+	}
+	if lat == nil || lon == nil {
+		return nil
+	}
+	// 0,0 is how some databases spell "unknown", and nobody hosts there.
+	if *lat == 0 && *lon == 0 {
+		return nil
+	}
+	if !(*lat >= -90 && *lat <= 90 && *lon >= -180 && *lon <= 180) {
+		return nil
+	}
+	return &Coordinates{Latitude: *lat, Longitude: *lon}
+}
+
+// Location returns the approximate position of an address, or nil when the
+// database has none for it.  Needs a city database.
+func (l *Lookup) Location(addr netip.Addr) *Coordinates {
+	if !addr.IsValid() {
+		return nil
+	}
+
+	l.mu.RLock()
+	reader := l.reader
+	l.mu.RUnlock()
+
+	if reader == nil {
+		return nil
+	}
+
+	var record cityRecord
+	if err := reader.Lookup(addr).Decode(&record); err != nil {
+		l.log.Debug("location lookup failed", "ip", addr.String(), "err", err)
+		return nil
+	}
+	return record.coordinates()
 }
 
 // CountryString is lookupCountryFromIPSync: the same lookup keyed by a textual
