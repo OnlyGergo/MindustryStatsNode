@@ -102,12 +102,14 @@ export async function getNetworkBreakdown(groupId: number): Promise<NetworkBreak
             WITH ${GROUP_SERVERS_CTE},
             ${familyHourMapCte(`st.bucket > NOW() - INTERVAL '7 days'
                   AND st.server_id IN (SELECT server_id FROM group_servers)`)}
-            SELECT mr.map_name AS "mapName", gr.clean_name AS mode,
+            SELECT mr.map_name AS "mapName", ms.canonical_map_id AS "mapId", gr.clean_name AS mode,
                    SUM(pf.contribution)::float8 AS "playerHours"
             FROM per_family pf
             JOIN server_maps_registry mr   ON mr.id = pf.map_registry_id
             LEFT JOIN gamemode_registry gr ON gr.id = mr.gamemode_id
-            GROUP BY pf.map_registry_id, mr.map_name, gr.clean_name
+            LEFT JOIN map_canonical mc     ON mc.map_id = pf.map_registry_id
+            LEFT JOIN map_stats ms         ON ms.canonical_map_id = mc.canonical_map_id AND ms.window_key = 'all'
+            GROUP BY pf.map_registry_id, mr.map_name, gr.clean_name, ms.canonical_map_id
             ORDER BY "playerHours" DESC, mr.map_name
             LIMIT 10
         `, { replacements, type: QueryTypes.SELECT }),
@@ -140,7 +142,7 @@ export async function getNetworkBreakdown(groupId: number): Promise<NetworkBreak
 
     return {
         modes: modes.map((r: any) => ({ mode: r.mode, servers: Number(r.servers), players: Number(r.players) || 0 })),
-        maps: maps.map((r: any) => ({ mapName: r.mapName, mode: r.mode ?? null, playerHours: Number(r.playerHours) || 0 })),
+        maps: maps.map((r: any) => ({ mapName: r.mapName, mapId: r.mapId ?? null, mode: r.mode ?? null, playerHours: Number(r.playerHours) || 0 })),
         versions: versions.map((r: any) => ({
             version: r.version ?? null, versionType: r.versionType ?? null, servers: Number(r.servers),
         })),
