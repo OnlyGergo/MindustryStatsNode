@@ -75,7 +75,8 @@ const MotdHistoryTable: React.FC<{ motdHistory: ServerMotdData[]; loading?: bool
   }, [searchTerm]);
 
   return (
-    <div className="w-full">
+    // Columns follow the panel's width, not the viewport's: it can be half a page beside the sidebar.
+    <div className="w-full @container">
       <input
         type="text"
         placeholder="Search MOTD, description, or mode..."
@@ -98,13 +99,13 @@ const MotdHistoryTable: React.FC<{ motdHistory: ServerMotdData[]; loading?: bool
                   </th>
                   <th
                     scope="col"
-                    className="px-3 py-1.5 text-left label-caps font-normal hidden sm:table-cell"
+                    className="px-3 py-1.5 text-left label-caps font-normal hidden @sm:table-cell"
                   >
                     Description
                   </th>
                   <th
                     scope="col"
-                    className="px-3 py-1.5 text-left label-caps font-normal hidden lg:table-cell"
+                    className="px-3 py-1.5 text-left label-caps font-normal hidden @xl:table-cell"
                   >
                     From - To
                   </th>
@@ -123,18 +124,22 @@ const MotdHistoryTable: React.FC<{ motdHistory: ServerMotdData[]; loading?: bool
                           : "text-tx"
                       }`}
                     >
-                      <div className="wrap-break-word max-w-30 sm:max-w-none">
+                      <div className="wrap-break-word">
                         <MindustryText text={item.serverName || ""} />
                       </div>
                       <div
-                        className="text-xs text-dim mt-1 truncate max-w-30 sm:hidden"
+                        className="text-xs text-dim mt-1 font-normal line-clamp-2 @sm:hidden"
                         title={String(removeColors(item.description))}
                       >
                         <MindustryText text={item.description || ""} />
                       </div>
+                      <div className="text-xs text-dim mt-1 font-normal @xl:hidden">
+                        {formatDateTimeHuman(item.validFrom)} -{" "}
+                        {item.validTo ? formatDateTimeHuman(item.validTo) : "Ongoing"}
+                      </div>
                     </td>
                     <td
-                      className={`px-3 py-1.5 text-xs sm:text-sm max-w-50 truncate hidden sm:table-cell user-select-text ${
+                      className={`px-3 py-1.5 text-xs sm:text-sm max-w-50 truncate hidden @sm:table-cell user-select-text ${
                         hasDescriptionChanged(item, index)
                           ? "text-acc bg-acc/12"
                           : "text-dim"
@@ -143,7 +148,7 @@ const MotdHistoryTable: React.FC<{ motdHistory: ServerMotdData[]; loading?: bool
                     >
                       {String(removeColors(item.description) + (hasDescriptionChanged(item, index) ? " ●" : ""))}
                     </td>
-                    <td className="px-3 py-1.5 whitespace-nowrap text-xs sm:text-sm text-dim hidden lg:table-cell user-select-text">
+                    <td className="px-3 py-1.5 whitespace-nowrap text-xs sm:text-sm text-dim hidden @xl:table-cell user-select-text">
                       {formatDateTimeHuman(item.validFrom)} -{" "}
                       {item.validTo
                         ? formatDateTimeHuman(item.validTo)

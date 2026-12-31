@@ -52,6 +52,8 @@ export interface Column<T> {
   header: string;
   cell: (row: T) => React.ReactNode;
   align?: "left" | "right";
+  /** Secondary: hidden while the table's own box is narrow. */
+  minor?: boolean;
 }
 
 interface RankTableProps<T> {
@@ -64,17 +66,20 @@ interface RankTableProps<T> {
   movement?: (row: T) => { rank: number; prevRank: number | null };
 }
 
-/** Generic ranked table; scrolls inside its card on narrow screens. */
+const cellClass = <T,>(c: Column<T>) =>
+  `${c.align === "right" ? "text-right" : "text-left"} ${c.minor ? "hidden @sm:table-cell" : ""}`;
+
+/** Generic ranked table; drops minor columns in a narrow card, and scrolls inside it as a last resort. */
 export function RankTable<T>({ rows, rowKey, columns, rank, movement }: RankTableProps<T>) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto @container">
       <table className="w-full text-[13px]">
         <thead>
           <tr className="label-caps">
             {rank && <th className="text-left font-normal py-1 pr-2 w-8">#</th>}
             {movement && <th className="text-left font-normal py-1 pr-2 w-10" />}
             {columns.map((c) => (
-              <th key={c.header} className={`font-normal py-1 px-2 ${c.align === "right" ? "text-right" : "text-left"}`}>
+              <th key={c.header} className={`font-normal py-1 px-2 ${cellClass(c)}`}>
                 {c.header}
               </th>
             ))}
@@ -94,7 +99,7 @@ export function RankTable<T>({ rows, rowKey, columns, rank, movement }: RankTabl
                 {columns.map((c) => (
                   <td
                     key={c.header}
-                    className={`py-1.5 px-2 tabular-nums ${c.align === "right" ? "text-right" : "text-left"}`}
+                    className={`py-1.5 px-2 tabular-nums ${c.align === "right" ? "whitespace-nowrap" : ""} ${cellClass(c)}`}
                   >
                     {c.cell(row)}
                   </td>

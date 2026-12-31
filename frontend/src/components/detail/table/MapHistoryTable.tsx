@@ -71,7 +71,8 @@ const MapHistoryTable: React.FC<{ mapHistory: ServerMapData[]; loading?: boolean
   }, [searchTerm]);
 
   return (
-    <div className="w-full">
+    // Columns follow the panel's width, not the viewport's: it can be half a page beside the sidebar.
+    <div className="w-full @container">
       <input
         type="text"
         placeholder="Search maps or gamemodes..."
@@ -100,7 +101,7 @@ const MapHistoryTable: React.FC<{ mapHistory: ServerMapData[]; loading?: boolean
                   </th>
                   <th
                     scope="col"
-                    className="px-3 py-1.5 text-left label-caps font-normal hidden sm:table-cell"
+                    className="px-3 py-1.5 text-left label-caps font-normal hidden @xl:table-cell"
                   >
                     From - To
                   </th>
@@ -119,11 +120,12 @@ const MapHistoryTable: React.FC<{ mapHistory: ServerMapData[]; loading?: boolean
                           : "text-tx"
                       }`}
                     >
-                      <div className="wrap-break-word max-w-25 sm:max-w-none">
+                      <div className="wrap-break-word">
                         <MindustryText text={item.mapName || ""} />
                       </div>
-                      <div className="text-xs text-dim mt-1 sm:hidden">
-                        {formatDateTimeHuman(item.validFrom)}
+                      <div className="text-xs text-dim mt-1 font-normal @xl:hidden">
+                        {formatDateTimeHuman(item.validFrom)} -{" "}
+                        {item.validTo ? formatDateTimeHuman(item.validTo) : "Ongoing"}
                       </div>
                     </td>
                     <td
@@ -135,7 +137,7 @@ const MapHistoryTable: React.FC<{ mapHistory: ServerMapData[]; loading?: boolean
                     >
                       {getModeName(item.modeName, item.gameMode) + (hasModeChanged(item, index) ? " ●" : "")}
                     </td>
-                    <td className="px-3 py-1.5 whitespace-nowrap text-xs sm:text-sm text-dim hidden sm:table-cell user-select-text">
+                    <td className="px-3 py-1.5 whitespace-nowrap text-xs sm:text-sm text-dim hidden @xl:table-cell user-select-text">
                       {formatDateTimeHuman(item.validFrom)} -{" "}
                       {item.validTo
                         ? formatDateTimeHuman(item.validTo)
