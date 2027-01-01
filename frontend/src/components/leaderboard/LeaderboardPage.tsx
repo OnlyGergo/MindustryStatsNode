@@ -21,6 +21,12 @@ const PREVIOUS: Record<LeaderboardWindow, string> = {
   "30d": "previous 30 days",
 };
 
+/** The two most recent finished years; the open one has too little to wrap up. */
+const wrappedYears = (generatedAt: number): number[] => {
+  const current = new Date(generatedAt).getUTCFullYear();
+  return [current - 1, current - 2];
+};
+
 const WindowTabs: React.FC<{ active: LeaderboardWindow }> = ({ active }) => (
   <nav className="seg" aria-label="Time window">
     {LEADERBOARD_WINDOWS.map((w) => (
@@ -79,13 +85,11 @@ const LeaderboardPage: React.FC<{ report: LeaderboardReport; window: Leaderboard
           }
           right={
             <>
-              <Link
-                to="/wrapped/$year"
-                params={{ year: String(new Date(report.generatedAt).getUTCFullYear()) }}
-                className="btn-fill"
-              >
-                {new Date(report.generatedAt).getUTCFullYear()} Wrapped →
-              </Link>
+              {wrappedYears(report.generatedAt).map((year) => (
+                <Link key={year} to="/wrapped/$year" params={{ year: String(year) }} className="btn-fill">
+                  {year} Wrapped →
+                </Link>
+              ))}
               <WindowTabs active={w} />
             </>
           }
