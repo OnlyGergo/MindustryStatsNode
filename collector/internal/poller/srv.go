@@ -2,6 +2,7 @@ package poller
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
@@ -13,7 +14,7 @@ import (
 // records for an address given without a port, i.e. on this one.
 const DefaultPort = 6567
 
-// srvTTL is how long an SRV answer (or the lack of one) is reused.  Most hosts
+// srvTTL is how long an SRV answer (or a confirmed lack of one) is reused.  Most hosts
 // have no record at all, and without this every offline hostname would cost an
 // extra DNS query each cycle.
 const srvTTL = 15 * time.Minute
@@ -61,8 +62,11 @@ func (p *Poller) srvEligible(host string, port int) bool {
 }
 
 // lookupSRV returns _mindustry._tcp.<host>'s targets, priority-sorted and
-// weight-shuffled by the resolver, cached for srvTTL.  Lookup failures are
-// cached as "no record" too: a missing record is the normal case.
+// weight-shuffled by the resolver, cached for srvTTL.  "No such record" is
+// cached too, as the normal case.  A lookup that failed for any other reason
+// proves nothing, so it is not cached and the last known targets are used:
+// otherwise one DNS hiccup would record an SRV-only server as offline until the
+// entry expired.
 func (p *Poller) lookupSRV(ctx context.Context, host string) []srvTarget {
 	key := strings.ToLower(host)
 	c := &p.srv
@@ -77,6 +81,12 @@ func (p *Poller) lookupSRV(ctx context.Context, host string) []srvTarget {
 	_, records, err := c.lookup(ctx, "mindustry", "tcp", host)
 	if err != nil && ctx.Err() != nil {
 		return nil
+	}
+	// The resolver can return usable records along with an error about others.
+	var dnsErr *net.DNSError
+	if err != nil && len(records) == 0 && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
+		p.log.Debug("SRV lookup failed", "host", host, "err", err)
+		return entry.targets
 	}
 
 	var targets []srvTarget

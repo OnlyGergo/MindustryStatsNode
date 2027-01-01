@@ -2,6 +2,7 @@ package poller
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -98,5 +99,51 @@ func TestLookupSRVSkipsUnavailableMarker(t *testing.T) {
 	got := p.lookupSRV(context.Background(), "x.example")
 	if len(got) != 1 || got[0].host != "a.example" || got[0].port != 6000 {
 		t.Errorf("lookupSRV = %+v", got)
+	}
+}
+
+func TestLookupSRVDoesNotCacheFailures(t *testing.T) {
+	p := testPoller(t)
+	now := time.Now()
+	p.srv.now = func() time.Time { return now }
+	var (
+		records []*net.SRV
+		err     error
+		lookups int
+	)
+	p.srv.lookup = func(context.Context, string, string, string) (string, []*net.SRV, error) {
+		lookups++
+		return "", records, err
+	}
+	targets := func() int { return len(p.lookupSRV(context.Background(), "x.example")) }
+	target := []*net.SRV{{Target: "a.example.", Port: 6000}}
+	servfail := &net.DNSError{Err: "server misbehaving", IsTemporary: true}
+
+	// A failure before any answer is retried on the next poll.
+	err = servfail
+	if n := targets(); n != 0 {
+		t.Fatalf("%d targets from a failed first lookup", n)
+	}
+	records, err = target, nil
+	if n := targets(); n != 1 || lookups != 2 {
+		t.Fatalf("after the failure: %d targets in %d lookups; want 1 in 2", n, lookups)
+	}
+
+	// Once the answer expires, failures keep it and the SRV preference.
+	p.setPrefersSRV("x.example", true)
+	now = now.Add(srvTTL + time.Second)
+	for _, failure := range []error{servfail, errors.New("other")} {
+		records, err = nil, failure
+		if n := targets(); n != 1 || !p.prefersSRV("x.example") {
+			t.Errorf("%v: %d targets, prefers SRV %v; want the last answer kept", failure, n, p.prefersSRV("x.example"))
+		}
+	}
+
+	// A record that is really gone is believed, and cached.
+	err = &net.DNSError{Err: "no such host", IsNotFound: true}
+	before := lookups
+	if a, b := targets(), targets(); a != 0 || b != 0 || lookups != before+1 || p.prefersSRV("x.example") {
+		t.Errorf("not found: %d, %d targets in %d lookups, prefers SRV %v; want none, cached",
+			a, b, lookups-before, p.prefersSRV("x.example"))
 	}
 }
