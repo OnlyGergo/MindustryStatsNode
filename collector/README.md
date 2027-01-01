@@ -53,6 +53,7 @@ Same variable names the TypeScript services read, set as environment variables.
 | `LOG_ERROR_RETAIN_DAYS` | `14` | Days of error logs kept |
 | `FALLBACK_DB_PATH` | `./data/fallback.db` | SQLite file for polls Postgres refused; `off` disables. See below |
 | `HEALTH_MAX_AGE_MS` | 3 × `DATA_COLLECTION_INTERVAL_MS` | How old the newest inserted sample may be before `collector healthcheck` fails |
+| `COLLECTOR_ROLE` | `primary` | `secondary` runs the helper collector, see below |
 | `DRY_RUN` | `false` | See below |
 
 A migration whose first line is `--no-tran` has to be run by hand: the
@@ -60,6 +61,44 @@ collector reports it and exits without starting, exactly as `database.ts` did.
 
 A missing mmdb is not fatal — lookups return no country code (or no
 coordinates, for the city file) until a readable file appears.
+
+## Secondary collector
+
+Optional: a second instance with `COLLECTOR_ROLE=secondary` covers the servers
+the primary cannot reach. It writes the same batches to the same tables, but
+runs no migrations, discovery, network peaks or map stats, so it only needs
+updating when polling or the tables it writes change.
+
+`servers.datacenter_blocked` says which of the two polls a server, and they
+maintain it themselves:
+
+- The secondary tries a server once the primary has not reached it for three
+  intervals. If it answers, it is flagged, and only the secondary polls it.
+- The primary retries flagged servers on its daily full sweep, and takes back
+  any that answer. Silence there is ignored.
+- If a flagged server gets no sample for two intervals, the secondary is down,
+  and the primary polls it again.
+
+Set `DATA_COLLECTION_INTERVAL_MS` to the same value on both. The secondary
+defaults to no log files (`LOG_DIR=off`), 6 database connections and a smaller
+queue. Its SQLite fallback keeps online samples only.
+
+Migration 59 creates its database role; add a login user once by hand. In
+`psql`, `\password` keeps the password out of the history:
+
+```sql
+CREATE USER collector_secondary IN ROLE collector_secondary_rw;
+\password collector_secondary
+```
+
+Build a static binary, which runs on glibc and musl alike, on any machine:
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o collector-linux-amd64 ./cmd/collector
+```
+
+`deploy/openrc/` has an OpenRC service and its env file. Logs go to
+`/run/mindustry-collector/`, which is a tmpfs.
 
 ## Database outages
 

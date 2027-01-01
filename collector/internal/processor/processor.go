@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -244,7 +245,7 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 	wg.Add(6)
 	go func() {
 		defer wg.Done()
-		lastSeenErr = p.repo.BulkUpdateLastSeen(ctx, onlineServerIDs)
+		lastSeenErr = p.repo.BulkUpdateLastSeen(ctx, onlineServerIDs, p.cfg.Secondary)
 	}()
 	go func() {
 		defer wg.Done()
@@ -304,6 +305,9 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 			ids = append(ids, stat.ServerID)
 		}
 		outcome := "sample(s) were kept in the fallback database"
+		if p.cfg.Secondary {
+			outcome = "online sample(s) were kept in the fallback database"
+		}
 		if fallbackErr := p.saveFallback(ctx, raws); fallbackErr != nil {
 			p.log.Error("Fallback write failed", "err", fallbackErr)
 			outcome = "sample(s) were lost"
@@ -324,9 +328,19 @@ func (p *Processor) ProcessBatch(ctx context.Context, raws []collector.RawServer
 // saveFallback stores a batch Postgres refused.  The caller's context may
 // already have expired (a shutdown flush against a hung database), so this gets
 // its own deadline.
+//
+// The secondary keeps only answers: it reaches the database over the same
+// connection it polls through, so when a write fails, silence most likely means
+// that connection is down rather than the servers.
 func (p *Processor) saveFallback(ctx context.Context, raws []collector.RawServerData) error {
 	if p.fallback == nil {
 		return errors.New("no fallback database is open")
+	}
+	if p.cfg.Secondary {
+		raws = slices.DeleteFunc(slices.Clone(raws), func(raw collector.RawServerData) bool { return !raw.Online })
+		if len(raws) == 0 {
+			return nil
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fallbackTimeout)
 	defer cancel()

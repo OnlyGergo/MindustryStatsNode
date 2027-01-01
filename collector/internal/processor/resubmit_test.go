@@ -51,6 +51,23 @@ func TestFailedStatsWriteGoesToFallback(t *testing.T) {
 	}
 }
 
+func TestSecondaryKeepsOnlyAnswersInFallback(t *testing.T) {
+	store := newStore(t)
+	pool, err := pgxpool.New(context.Background(), "postgres://x@127.0.0.1:1/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	at := time.UnixMilli(1_700_000_000_000)
+	New(config.ProcessorConfig{Secondary: true}, repository.New(pool, false), nil, store).
+		ProcessBatch(context.Background(), []collector.RawServerData{online(1, at, nil), offline(2, at)})
+
+	stored, err := store.After(context.Background(), 0, 10)
+	if err != nil || len(stored) != 1 || stored[0].Raw.ServerID != 1 {
+		t.Errorf("fallback holds %+v, %v, want only server 1", stored, err)
+	}
+}
+
 func TestFailedStatsWriteWithoutFallback(t *testing.T) {
 	failInto(t, context.Background(), nil, []collector.RawServerData{offline(1, time.UnixMilli(1))})
 }

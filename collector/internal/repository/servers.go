@@ -13,7 +13,30 @@ type ServerRecord struct {
 	Host string
 	Port int
 	Name string
+	// RecordOffline is whether a poll that gets no answer is stored.  It is
+	// false when the silence may only mean this collector cannot reach the
+	// server.
+	RecordOffline bool
 }
+
+// ServerQuery selects what GetServers returns.
+type ServerQuery struct {
+	// Secondary is set by the secondary collector (COLLECTOR_ROLE).
+	Secondary bool
+	// All returns every live member of merged families; primary only.
+	All bool
+	// Interval is how often servers are polled, which the staleness limits below
+	// are multiples of.
+	Interval time.Duration
+}
+
+// The primary polls a datacenter_blocked server again once the secondary has
+// stored nothing for it in staleIntervals: the secondary is down.
+const staleIntervals = 2
+
+// The secondary tries a server of the primary's only after it has been
+// unreachable for unreachableIntervals, so one lost packet does not move it.
+const unreachableIntervals = 3
 
 // ServerInput is one discovered server: a group name plus an address.
 type ServerInput struct {
@@ -53,13 +76,24 @@ type StatRow struct {
 // online now first, then a hostname over an IPv4 literal, then the most
 // recently seen.  It is derived from server_canonical every cycle, so an
 // unmerge puts both members back into polling with nothing to undo.
-func (r *Repository) GetServers(ctx context.Context, all bool) ([]ServerRecord, error) {
+//
+// servers.datacenter_blocked splits the list between two collectors.  The
+// primary polls the unblocked servers, plus the blocked ones on a full sweep (to
+// notice it can reach them again) or when the secondary has gone quiet.  The
+// secondary polls the blocked ones, and tries those the primary has not reached
+// for a while.  An answer hands the server over, see BulkUpdateLastSeen.
+func (r *Repository) GetServers(ctx context.Context, q ServerQuery) ([]ServerRecord, error) {
 	// A retired row is closed history for an address that may since have been
 	// reassigned to a new row -- polling it would hit whatever now answers on
 	// that host/port and misattribute the response to the old row's stats.
 	rows, err := r.pool.Query(ctx, `
 		WITH live AS (
-			SELECT s.id, s.host, s.port, s.server_group_id,
+			SELECT s.id, s.host, s.port, s.server_group_id, s.datacenter_blocked,
+			       COALESCE(cur.online, FALSE) AS online,
+			       s.last_seen IS NULL
+			           OR s.last_seen < now() - $4::float8 * interval '1 second' AS unreachable,
+			       cur.timestamp IS NULL
+			           OR cur.timestamp < now() - $3::float8 * interval '1 second' AS stale,
 			       row_number() OVER (
 			           PARTITION BY COALESCE(sc.canonical_id, s.id)
 			           ORDER BY COALESCE(cur.online, FALSE) DESC,
@@ -72,12 +106,19 @@ func (r *Repository) GetServers(ctx context.Context, all bool) ([]ServerRecord, 
 			LEFT JOIN server_current cur  ON cur.server_id = s.id
 			WHERE s.retired_at IS NULL
 		)
-		SELECT l.id, l.host, l.port, COALESCE(g.name, 'Unknown') AS name
+		SELECT l.id, l.host, l.port, COALESCE(g.name, 'Unknown') AS name,
+		       CASE WHEN $2 THEN l.datacenter_blocked
+		            ELSE NOT l.datacenter_blocked OR l.stale
+		       END AS record_offline
 		FROM live l
 		LEFT JOIN server_groups g ON g.id = l.server_group_id
-		WHERE $1 OR l.rank = 1
+		WHERE CASE WHEN $2 THEN
+		               l.rank = 1 AND (l.datacenter_blocked OR (NOT l.online AND l.unreachable))
+		           ELSE
+		               $1 OR (l.rank = 1 AND (NOT l.datacenter_blocked OR l.stale))
+		      END
 		ORDER BY l.id
-	`, all)
+	`, q.All, q.Secondary, (staleIntervals * q.Interval).Seconds(), (unreachableIntervals * q.Interval).Seconds())
 	if err != nil {
 		return nil, &OperationError{Operation: "getServers", Err: err}
 	}
@@ -86,7 +127,7 @@ func (r *Repository) GetServers(ctx context.Context, all bool) ([]ServerRecord, 
 	var servers []ServerRecord
 	for rows.Next() {
 		var s ServerRecord
-		if err := rows.Scan(&s.ID, &s.Host, &s.Port, &s.Name); err != nil {
+		if err := rows.Scan(&s.ID, &s.Host, &s.Port, &s.Name, &s.RecordOffline); err != nil {
 			return nil, &OperationError{Operation: "getServers", Err: err}
 		}
 		servers = append(servers, s)
@@ -176,19 +217,21 @@ func (r *Repository) BatchUpsertServers(ctx context.Context, servers []ServerInp
 	})
 }
 
-// BulkUpdateLastSeen stamps last_seen on the servers that answered this cycle.
+// BulkUpdateLastSeen stamps last_seen on the servers that answered this cycle,
+// and assigns them to the collector that reached them: datacenterBlocked is true
+// when that is the secondary.
 //
 // The Server model carries Sequelize timestamps, so its update also moved
 // updated_at; the explicit assignment below keeps that behaviour.
-func (r *Repository) BulkUpdateLastSeen(ctx context.Context, serverIDs []int) error {
+func (r *Repository) BulkUpdateLastSeen(ctx context.Context, serverIDs []int, datacenterBlocked bool) error {
 	if len(serverIDs) == 0 {
 		return nil
 	}
 	_, err := r.exec(ctx, r.pool, "bulkUpdateLastSeen", `
 		UPDATE servers
-		SET last_seen = $1, updated_at = $1
+		SET last_seen = $1, updated_at = $1, datacenter_blocked = $3
 		WHERE id = ANY($2::int[])
-	`, time.Now(), serverIDs)
+	`, time.Now(), serverIDs, datacenterBlocked)
 	return err
 }
 

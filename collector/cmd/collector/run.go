@@ -84,10 +84,8 @@ func run() error {
 	// processor slows the pollers down instead of growing without limit.
 	rawData := make(chan collector.RawServerData, cfg.Collector.RawQueueCapacity)
 
-	discoveryService := discovery.New(cfg.Discovery, repo, geo, city)
 	collectorService := collector.New(cfg.Collector, repo, poller.New(cfg.Collector.MindustryTimeout, geo, city), rawData)
 	processorService := processor.New(cfg.Processor, repo, rawData, store)
-	peaksService := peaks.New(cfg.Peaks, repo)
 
 	var wg sync.WaitGroup
 	run := func(name string, fn func(context.Context) error) {
@@ -106,10 +104,14 @@ func run() error {
 	processorCtx, stopProcessor := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopProcessor()
 
-	run("discovery", discoveryService.Run)
-	run("network-peaks", peaksService.Run)
-	if cfg.MapStats.Enabled {
-		run("map-stats", func(ctx context.Context) error { return runMapStats(ctx, cfg) })
+	if cfg.Secondary {
+		log.Info("Running as the secondary collector: polling only, for the servers the primary cannot reach")
+	} else {
+		run("discovery", discovery.New(cfg.Discovery, repo, geo, city).Run)
+		run("network-peaks", peaks.New(cfg.Peaks, repo).Run)
+		if cfg.MapStats.Enabled {
+			run("map-stats", func(ctx context.Context) error { return runMapStats(ctx, cfg) })
+		}
 	}
 	run("collector", func(ctx context.Context) error {
 		defer stopProcessor()

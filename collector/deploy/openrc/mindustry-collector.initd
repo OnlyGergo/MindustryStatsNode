@@ -1,0 +1,32 @@
+#!/sbin/openrc-run
+# Install as /etc/init.d/mindustry-collector
+
+name="mindustry-collector"
+description="Mindustry stats collector"
+
+command="/usr/local/bin/mindustry-collector"
+command_user="collector:collector"
+directory="/var/lib/mindustry-collector"
+
+supervisor="supervise-daemon"
+respawn_delay=10
+# 0 = keep retrying: the database may be out of reach for a while after boot.
+respawn_max=0
+
+# /run is a tmpfs.
+output_log="/run/mindustry-collector/collector.log"
+error_log="/run/mindustry-collector/collector.log"
+
+export ENV_FILE="/etc/mindustry-collector.env"
+
+depend() {
+	need net
+	use dns
+	after firewall
+}
+
+start_pre() {
+	checkpath -d -o collector:collector -m 0750 /run/mindustry-collector
+	checkpath -f -o collector:collector -m 0640 "$output_log"
+	checkpath -d -o collector:collector -m 0750 "$directory"
+}

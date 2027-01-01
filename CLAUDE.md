@@ -154,6 +154,9 @@ The frontend applies it as theme tokens (`--acc` + derived `--onacc`, translucen
 - When `BulkSaveServerStats` fails, the processor saves the raw poll results to SQLite (`collector/internal/fallback`, `FALLBACK_DB_PATH`), and `CollectServers` keeps polling the last known server list. `collector resubmit-fallback` (`collector/internal/processor/resubmit.go`) derives the rows from them again; it is manual only, and never touches "current" values or the MOTD/map history.
 - One-off collector commands are entries in `commands` in `collector/cmd/collector/main.go`, implemented in `commands.go`; the service itself is `run.go`.
 
+## Secondary collector
+`COLLECTOR_ROLE=secondary` runs a second collector that only polls and writes servers the primary can't reach (no migrations, discovery, peaks or map stats; `collector/README.md`). `servers.datacenter_blocked` (migration 59) says which one polls an address, so each has a single writer. The collectors maintain it: `GetServers` splits the list and sets `RecordOffline` (false = silence proves nothing, drop it), and `BulkUpdateLastSeen` assigns a server to whoever got the answer. Internal only: never expose it in the API. The secondary logs in as a member of `collector_secondary_rw`, so a migration that makes the polling path touch a new table or column must `GRANT` it there.
+
 ## Notable Design Decisions
 
 The app is a monorepo, for simplicity.

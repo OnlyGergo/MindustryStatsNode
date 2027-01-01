@@ -87,6 +87,29 @@ func TestLoadReadsEnvironment(t *testing.T) {
 	}
 }
 
+func TestCollectorRole(t *testing.T) {
+	if cfg, err := Load(); err != nil || cfg.Secondary || cfg.LogDir == "" {
+		t.Errorf("default role: secondary = %v, log dir = %q, err = %v", cfg.Secondary, cfg.LogDir, err)
+	}
+
+	t.Setenv("COLLECTOR_ROLE", "secondary")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Secondary || !cfg.Collector.Secondary || !cfg.Processor.Secondary {
+		t.Error("COLLECTOR_ROLE=secondary did not reach every service")
+	}
+	if cfg.LogDir != "" || cfg.FallbackPath == "" {
+		t.Errorf("secondary: log dir = %q, fallback = %q; want files off, fallback on", cfg.LogDir, cfg.FallbackPath)
+	}
+
+	t.Setenv("COLLECTOR_ROLE", "tertiary")
+	if _, err := Load(); err == nil {
+		t.Error("an unknown role should be refused")
+	}
+}
+
 func TestLoadRejectsUnusableValues(t *testing.T) {
 	t.Setenv("DB_PASSWORD", "secret")
 	t.Setenv("COLLECTION_CONCURRENCY", "0")

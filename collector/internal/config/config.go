@@ -50,6 +50,8 @@ type DiscoveryConfig struct {
 }
 
 type CollectorConfig struct {
+	// Secondary is COLLECTOR_ROLE=secondary, see Config.Secondary.
+	Secondary bool
 	// Concurrency is COLLECTION_CONCURRENCY: how many servers are queried at once.
 	Concurrency int
 	// MindustryTimeout is MINDUSTRY_TIMEOUT_MS: the UDP response deadline.
@@ -78,6 +80,8 @@ func (c CollectorConfig) IntervalCap() int {
 }
 
 type ProcessorConfig struct {
+	// Secondary is COLLECTOR_ROLE=secondary, see Config.Secondary.
+	Secondary bool
 	// QueuePollTimeout is QUEUE_POLL_TIMEOUT_MS: how often the raw queue is drained.
 	QueuePollTimeout time.Duration
 }
@@ -121,6 +125,11 @@ type MapStatsConfig struct {
 }
 
 type Config struct {
+	// Secondary is COLLECTOR_ROLE=secondary: only poll and write the servers the
+	// primary collector cannot reach (servers.datacenter_blocked).  Migrations,
+	// discovery, network peaks and map stats stay with the primary.
+	Secondary bool
+
 	NodeEnv  string
 	LogLevel string
 	// LogDir is LOG_DIR: where tiered log files go; "off" disables them.
@@ -163,11 +172,25 @@ func Load() (Config, error) {
 	collectionIntervalMs := intVal("DATA_COLLECTION_INTERVAL_MS", 300_000)
 	mapStatsIntervalMs := intVal("MAP_STATS_INTERVAL_MS", 3_600_000)
 
+	// The secondary is meant for a small machine: no log files and few
+	// connections unless asked for.
+	role := strings.ToLower(strings.TrimSpace(str("COLLECTOR_ROLE", "primary")))
+	if role != "primary" && role != "secondary" {
+		return Config{}, fmt.Errorf("COLLECTOR_ROLE must be primary or secondary, got %q", role)
+	}
+	secondary := role == "secondary"
+	logDir, maxConns, minConns, queueCapacity := "./logs", 20, 5, 100_000
+	if secondary {
+		logDir, maxConns, minConns, queueCapacity = "off", 6, 1, 10_000
+	}
+
 	cfg := Config{
+		Secondary: secondary,
+
 		NodeEnv:  str("NODE_ENV", "development"),
 		LogLevel: str("LOG_LEVEL", "info"),
 
-		LogDir:             pathOrOff("LOG_DIR", "./logs"),
+		LogDir:             pathOrOff("LOG_DIR", logDir),
 		LogRetainDays:      intVal("LOG_RETAIN_DAYS", 7),
 		LogErrorRetainDays: intVal("LOG_ERROR_RETAIN_DAYS", 14),
 
@@ -178,8 +201,8 @@ func Load() (Config, error) {
 			User:     str("DB_USER", "postgres"),
 			Password: str("DB_PASSWORD", ""),
 			URL:      str("DATABASE_URL", ""),
-			MaxConns: int32(intVal("DB_POOL_MAX", 20)),
-			MinConns: int32(intVal("DB_POOL_MIN", 5)),
+			MaxConns: int32(intVal("DB_POOL_MAX", maxConns)),
+			MinConns: int32(intVal("DB_POOL_MIN", minConns)),
 		},
 		MigrationsDir: str("MIGRATIONS_DIR", defaultMigrationsDir()),
 
@@ -188,14 +211,16 @@ func Load() (Config, error) {
 			FetchTimeout:       msVal("SERVER_LIST_FETCH_TIMEOUT_MS", 30_000),
 		},
 		Collector: CollectorConfig{
+			Secondary:                secondary,
 			Concurrency:              intVal("COLLECTION_CONCURRENCY", defaultConcurrency()),
 			MindustryTimeout:         msVal("MINDUSTRY_TIMEOUT_MS", 1_000),
 			DataCollectionInterval:   time.Duration(collectionIntervalMs) * time.Millisecond,
 			ServerCollectionInterval: msVal("SERVER_COLLECTION_INTERVAL_MS", 1_000),
 			FullCollectionInterval:   msVal("FULL_COLLECTION_INTERVAL_MS", 86_400_000),
-			RawQueueCapacity:         intVal("RAW_QUEUE_CAPACITY", 100_000),
+			RawQueueCapacity:         intVal("RAW_QUEUE_CAPACITY", queueCapacity),
 		},
 		Processor: ProcessorConfig{
+			Secondary:        secondary,
 			QueuePollTimeout: msVal("QUEUE_POLL_TIMEOUT_MS", 10_000),
 		},
 		GeoIP: GeoIPConfig{

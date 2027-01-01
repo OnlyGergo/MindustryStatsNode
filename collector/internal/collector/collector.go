@@ -45,7 +45,7 @@ func CacheKey(serverID int) string {
 
 // serverSource is the one repository read the collector needs.
 type serverSource interface {
-	GetServers(ctx context.Context, all bool) ([]repository.ServerRecord, error)
+	GetServers(ctx context.Context, q repository.ServerQuery) ([]repository.ServerRecord, error)
 }
 
 type Collector struct {
@@ -135,11 +135,16 @@ func (c *Collector) Run(ctx context.Context) error {
 
 // CollectServers reads the server list fresh from the database and queues every
 // server for a poll: only each merged family's primary member, except once per
-// FullCollectionInterval (and on startup), when every live member is polled.
+// FullCollectionInterval (and on startup), when every live member is polled. The
+// secondary collector does no full sweeps.
 func (c *Collector) CollectServers(ctx context.Context) error {
 	now := time.Now()
-	full := fullSweepDue(c.lastFullSweep, now, c.cfg.FullCollectionInterval)
-	servers, err := c.repo.GetServers(ctx, full)
+	full := !c.cfg.Secondary && fullSweepDue(c.lastFullSweep, now, c.cfg.FullCollectionInterval)
+	servers, err := c.repo.GetServers(ctx, repository.ServerQuery{
+		Secondary: c.cfg.Secondary,
+		All:       full,
+		Interval:  c.cfg.DataCollectionInterval,
+	})
 	switch {
 	case err == nil:
 		c.lastServers = servers
@@ -191,6 +196,7 @@ func (c *Collector) work(ctx context.Context) {
 
 // processServerDiscovery queries one server and pushes the result, online or
 // not -- the offline sample is what keeps a server's uptime history honest.
+// Silence is dropped only where RecordOffline says it proves nothing.
 func (c *Collector) processServerDiscovery(ctx context.Context, server repository.ServerRecord) {
 	serverKey := CacheKey(server.ID)
 
@@ -226,6 +232,10 @@ func (c *Collector) processServerDiscovery(ctx context.Context, server repositor
 		} else {
 			c.log.Debug("Server is offline or unreachable", "server", serverKey, "name", server.Name)
 		}
+	}
+
+	if !raw.Online && !server.RecordOffline {
+		return
 	}
 
 	select {

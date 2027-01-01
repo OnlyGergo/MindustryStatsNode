@@ -520,7 +520,7 @@ func TestBulkUpdateLastSeenAndCountryCodes(t *testing.T) {
 	a := serverID(t, pool, "a.example.com", 6567)
 	b := serverID(t, pool, "b.example.com", 6567)
 
-	if err := repo.BulkUpdateLastSeen(ctx, []int{a}); err != nil {
+	if err := repo.BulkUpdateLastSeen(ctx, []int{a}, false); err != nil {
 		t.Fatalf("BulkUpdateLastSeen: %v", err)
 	}
 	if scalar[*time.Time](t, pool, `SELECT last_seen FROM servers WHERE id = $1`, a) == nil {
@@ -578,7 +578,7 @@ func TestGetServersReturnsGroupNames(t *testing.T) {
 	seedServers(t, repo, repository.ServerInput{Name: "Network A", Host: "a.example.com", Port: 6567})
 	_ = pool
 
-	servers, err := repo.GetServers(ctx, true)
+	servers, err := repo.GetServers(ctx, repository.ServerQuery{All: true, Interval: 5 * time.Minute})
 	if err != nil {
 		t.Fatalf("GetServers: %v", err)
 	}
@@ -587,6 +587,88 @@ func TestGetServersReturnsGroupNames(t *testing.T) {
 	}
 	if servers[0].Name != "Network A" || servers[0].Host != "a.example.com" || servers[0].Port != 6567 {
 		t.Errorf("server = %+v", servers[0])
+	}
+}
+
+// Which collector polls a server, and whether its silence is recorded, in each
+// state the pair can leave it in.
+func TestGetServersSplitsBetweenCollectors(t *testing.T) {
+	repo, pool := newTestRepo(t)
+	ctx := context.Background()
+	const interval = 5 * time.Minute
+
+	states := []struct {
+		host      string
+		blocked   bool
+		online    bool
+		sampleAge time.Duration
+		seenAge   time.Duration
+		// "" not polled, "+" polled, "+off" polled and silence recorded
+		primary, sweep, secondary string
+	}{
+		{"healthy", false, true, time.Minute, time.Minute, "+off", "+off", ""},
+		{"one-lost-packet", false, false, time.Minute, 6 * time.Minute, "+off", "+off", ""},
+		{"unreachable", false, false, time.Minute, time.Hour, "+off", "+off", "+"},
+		{"blocked-up", true, true, time.Minute, time.Minute, "", "+", "+off"},
+		{"blocked-down", true, false, time.Minute, time.Hour, "", "+", "+off"},
+		{"blocked-stale", true, true, 11 * time.Minute, 11 * time.Minute, "+off", "+off", "+off"},
+	}
+	for _, s := range states {
+		seedServers(t, repo, repository.ServerInput{Name: "N", Host: s.host, Port: 6567})
+		id := serverID(t, pool, s.host, 6567)
+		now := time.Now()
+		if _, err := pool.Exec(ctx, `UPDATE servers SET datacenter_blocked = $2, last_seen = $3 WHERE id = $1`,
+			id, s.blocked, now.Add(-s.seenAge)); err != nil {
+			t.Fatal(err)
+		}
+		players := int32(0)
+		if err := repo.BulkSaveServerStats(ctx, []repository.StatRow{
+			{ServerID: id, Timestamp: now.Add(-s.sampleAge), Players: &players, Online: s.online},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	poll := func(q repository.ServerQuery) map[string]string {
+		t.Helper()
+		q.Interval = interval
+		servers, err := repo.GetServers(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, s := range servers {
+			got[s.Host] = "+"
+			if s.RecordOffline {
+				got[s.Host] = "+off"
+			}
+		}
+		return got
+	}
+	primary := poll(repository.ServerQuery{})
+	sweep := poll(repository.ServerQuery{All: true})
+	secondary := poll(repository.ServerQuery{Secondary: true})
+	for _, s := range states {
+		if primary[s.host] != s.primary || sweep[s.host] != s.sweep || secondary[s.host] != s.secondary {
+			t.Errorf("%s: primary %q, sweep %q, secondary %q; want %q, %q, %q", s.host,
+				primary[s.host], sweep[s.host], secondary[s.host], s.primary, s.sweep, s.secondary)
+		}
+	}
+}
+
+// An answer hands the server to whoever got it.
+func TestBulkUpdateLastSeenAssignsTheServer(t *testing.T) {
+	repo, pool := newTestRepo(t)
+	seedServers(t, repo, repository.ServerInput{Name: "N", Host: "a.example.com", Port: 6567})
+	id := serverID(t, pool, "a.example.com", 6567)
+
+	for _, blocked := range []bool{true, false} {
+		if err := repo.BulkUpdateLastSeen(context.Background(), []int{id}, blocked); err != nil {
+			t.Fatal(err)
+		}
+		if got := scalar[bool](t, pool, `SELECT datacenter_blocked FROM servers WHERE id = $1`, id); got != blocked {
+			t.Errorf("datacenter_blocked = %v, want %v", got, blocked)
+		}
 	}
 }
 
@@ -638,7 +720,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	}
 
 	// The read paths still run, which is what makes the dry run a useful check.
-	if _, err := dry.GetServers(ctx, true); err != nil {
+	if _, err := dry.GetServers(ctx, repository.ServerQuery{All: true, Interval: 5 * time.Minute}); err != nil {
 		t.Fatalf("GetServers under DRY_RUN: %v", err)
 	}
 }

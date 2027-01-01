@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/config"
+	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/poller"
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/repository"
 )
 
@@ -219,7 +220,7 @@ type fakeSource struct {
 	err     error
 }
 
-func (f *fakeSource) GetServers(context.Context, bool) ([]repository.ServerRecord, error) {
+func (f *fakeSource) GetServers(context.Context, repository.ServerQuery) ([]repository.ServerRecord, error) {
 	return f.servers, f.err
 }
 
@@ -242,5 +243,20 @@ func TestCollectServersReusesTheLastListWhileTheDatabaseIsDown(t *testing.T) {
 	}
 	if size, _ := c.QueueStats(); size != 4 {
 		t.Errorf("queued %d polls, want 4", size)
+	}
+}
+
+func TestSilenceIsDroppedUnlessRecorded(t *testing.T) {
+	out := make(chan RawServerData, 2)
+	c := New(config.CollectorConfig{Concurrency: 1, ServerCollectionInterval: time.Second}, nil, poller.New(time.Second, nil, nil), out)
+
+	// An invalid port fails without touching the network.
+	c.processServerDiscovery(context.Background(), repository.ServerRecord{ID: 1, Port: -1})
+	c.processServerDiscovery(context.Background(), repository.ServerRecord{ID: 2, Port: -1, RecordOffline: true})
+	if len(out) != 1 {
+		t.Fatalf("%d results, want 1", len(out))
+	}
+	if raw := <-out; raw.ServerID != 2 || raw.Online {
+		t.Errorf("result = %+v, want server 2 offline", raw)
 	}
 }

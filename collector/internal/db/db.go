@@ -64,7 +64,7 @@ func NewBackground(ctx context.Context, cfg config.DBConfig, name string) (*pgxp
 
 // Init authenticates, warns when TimescaleDB is missing and runs the pending
 // migrations -- initDatabase() from backend/src/config/database.ts, which the
-// collector now owns.
+// collector now owns.  The secondary collector leaves migrations to the primary.
 func Init(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) error {
 	log := logging.New("Database")
 
@@ -87,5 +87,9 @@ func Init(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) error {
 		log.Warn("TimescaleDB extension is not installed or enabled. Some features may not work correctly.")
 	}
 
+	if cfg.Secondary {
+		// The primary collector owns the schema, and this role may not change it.
+		return nil
+	}
 	return RunMigrations(ctx, pool, cfg.MigrationsDir, cfg.DryRun)
 }
