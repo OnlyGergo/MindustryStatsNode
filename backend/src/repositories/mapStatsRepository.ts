@@ -10,8 +10,8 @@
 import sequelize from '../config/database.js';
 import { QueryTypes } from 'sequelize';
 import {
-    hasPreviousWindow, MAP_HEATMAP_DAYS, MATCH_LENGTH_BOUNDS, MIN_TREND_HOURS,
-    type MapDetails, type MapHeatCell, type MapHeatmapDays, type MapHost, type MapList,
+    hasPreviousWindow, MAP_HEATMAP_DAYS, MATCH_LENGTH_BOUNDS, MIN_KEPT_CHANGES, MIN_TREND_HOURS,
+    type KeptPlayers, type MapDetails, type MapHeatCell, type MapHeatmapDays, type MapHost, type MapList,
     type MapListItem, type MapOverview, type MapSort, type MapWindow, type RankedMap,
 } from '../../../common/models/maps.js';
 import { liveMemberSql } from './canonicalIdentity.js';
@@ -34,6 +34,11 @@ const iso = (t: number): string => new Date(t).toISOString();
 
 const LIST_COLUMNS = `s.canonical_map_id AS id, r.map_name AS name, s.game_mode, s.player_hours, s.prev_player_hours,
                s.peak, s.servers, s.first_seen, s.computed_at`;
+
+function toKept(r: any): KeptPlayers {
+    const changes = Number(r?.kept_changes ?? 0);
+    return { changes, change: changes >= MIN_KEPT_CHANGES ? Number(r.kept_ratio) - 1 : null };
+}
 
 function toListItem(r: any, window: MapWindow): MapListItem {
     const prevPlayerHours = numOrNull(r.prev_player_hours);
@@ -281,6 +286,7 @@ export async function getMapDetails(id: number, window: MapWindow, tz: string): 
             avgPlayers: numOrNull(row?.avg_when_populated),
             sessions: Number(row?.sessions ?? 0),
             medianMinutes: numOrNull(row?.median_minutes),
+            kept: toKept(row),
             rank: Number(row?.player_hours ?? 0) > 0 ? Number(rank.rank) : null,
             rankedMaps: Number(rank.ranked),
         },

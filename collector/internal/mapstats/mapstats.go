@@ -160,6 +160,7 @@ func (s *Service) buildSessions(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	start := time.Now()
 	var total int64
 	for i, id := range servers {
 		t := time.Now()
@@ -176,6 +177,9 @@ func (s *Service) buildSessions(ctx context.Context) (int64, error) {
 		if took := time.Since(t); (i == 0 && n > 1000) || took > 10*time.Second {
 			s.log.Info("Built map sessions", "server_id", id, "sessions", n, "took", took, "server", i+1, "of", len(servers))
 		}
+	}
+	if total > 0 {
+		s.log.Info("Finished map sessions", "sessions", total, "servers", len(servers), "took", time.Since(start))
 	}
 	return total, nil
 }

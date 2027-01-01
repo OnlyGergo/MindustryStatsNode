@@ -13,6 +13,21 @@ export const hasPreviousWindow = (w: MapWindow): boolean => w === '24h' || w ===
 /** Maps under this many player-hours in both windows are too small to call rising or fading. */
 export const MIN_TREND_HOURS = 10;
 
+/** Map changes needed before the median change in players is shown. */
+export const MIN_KEPT_CHANGES = 10;
+
+/**
+ * How a server's player count changes when this map makes way for the next:
+ * the next map's first 15 minutes against this one's last 15. A change in
+ * count, not in who is on; whether they are the same people isn't known.
+ */
+export interface KeptPlayers {
+    /** Median change, -0.25 = a quarter fewer; null under MIN_KEPT_CHANGES. */
+    change: number | null;
+    /** Map changes counted. */
+    changes: number;
+}
+
 /** Upper bounds in minutes of the match length buckets; the last one is open. */
 export const MATCH_LENGTH_BOUNDS = [10, 20, 30, 45, 60, 90, 120] as const;
 
@@ -137,6 +152,7 @@ export interface MapDetails {
         /** Runs of the map with at least two players on, including any still going. */
         sessions: number;
         medianMinutes: number | null;
+        kept: KeptPlayers;
         /** By player-hours; null when unplayed. */
         rank: number | null;
         rankedMaps: number;

@@ -8,7 +8,7 @@ import { formatRelativeTime } from "../../util/general.ts";
 import { browserTimeZone } from "../../util/timeZone.ts";
 import { ChartSuspense } from "../ChartSuspense.tsx";
 import { CountryChip } from "../CountryChip.tsx";
-import { formatHours, formatInt, formatMinutes, formatUtcDate, formatUtcDateTime } from "../leaderboard/format.ts";
+import { formatHours, formatInt, formatMinutes, formatSignedPct, formatUtcDate, formatUtcDateTime } from "../leaderboard/format.ts";
 import { MindustryText } from "../MindustryText.tsx";
 import ShareButton from "../ShareButton.tsx";
 import PageHead from "../ui/PageHead.tsx";
@@ -17,6 +17,7 @@ import Segmented from "../ui/Segmented.tsx";
 import StatStrip, { type StatItem } from "../ui/StatStrip.tsx";
 import WeekHeatmap from "../ui/WeekHeatmap.tsx";
 import { HISTORY_METRICS, type HistoryMetric } from "./historyMetrics.ts";
+import { KEPT_TITLE } from "./kept.ts";
 import { changeOf } from "./MapTrend.tsx";
 import { WINDOW_LABEL, WINDOW_OPTIONS } from "./windows.ts";
 
@@ -145,6 +146,12 @@ const MapDetail: React.FC<{ details: MapDetails }> = ({ details }) => {
     ...(hasMatchLength(details.gameMode)
       ? [{ label: "Median match", value: s.medianMinutes === null ? "–" : formatMinutes(s.medianMinutes) }]
       : []),
+    {
+      label: "Players at map change",
+      value: s.kept.change === null ? "–" : formatSignedPct(s.kept.change),
+      sub: s.kept.change === null ? "not enough data yet" : `over ${plural(s.kept.changes, "change")}`,
+      title: KEPT_TITLE,
+    },
     { label: "Rank", value: s.rank === null ? "–" : `#${formatInt(s.rank)}`, sub: `of ${formatInt(s.rankedMaps)}`, title: "By player-hours, all modes" },
   ];
 

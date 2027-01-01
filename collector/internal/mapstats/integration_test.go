@@ -360,3 +360,44 @@ func TestSandboxHasNoMatchLength(t *testing.T) {
 	sc.check("a survival map keeps its median", `
 		SELECT median_minutes = 30 FROM map_stats WHERE canonical_map_id = 1 AND window_key = '24h'`)
 }
+
+func TestPlayersKeptAtMapChange(t *testing.T) {
+	sc := newScenario(t, 2)
+	day := sc.now.Add(-100 * time.Hour)
+	// 8 players until the last 15 minutes of an hour, then 4.
+	fading := func(from time.Time) func(time.Time) sample {
+		return func(t time.Time) sample {
+			if t.Sub(from) >= 45*time.Minute {
+				return sample{players: 4}
+			}
+			return sample{players: 8}
+		}
+	}
+	hour := func(mapID int, from time.Time, at func(time.Time) sample) time.Time {
+		sc.run(1, mapID, from, from.Add(time.Hour), at)
+		return from.Add(time.Hour)
+	}
+
+	t0 := hour(mapA, day, fading(day)) // 4 at the end
+	t0 = hour(mapB, t0, players(3))    // A -> B: 3/4, straight on
+	t0 = hour(mapA, t0, fading(t0))    // B -> A: 8/3
+	sc.run(1, mapUnknown, t0, t0.Add(5*time.Minute), players(0))
+	t0 = hour(mapC, t0.Add(5*time.Minute), players(2))  // A -> C: 2/4, past a placeholder
+	t0 = hour(mapA, t0.Add(30*time.Minute), players(5)) // C -> A: too long a gap
+	sc.run(1, mapUnknown, t0, t0.Add(5*time.Minute), players(0))
+	t0 = hour(mapA, t0.Add(5*time.Minute), players(5)) // A -> A: a restart, not a change
+	t0 = hour(mapD, t0, players(1))                    // A -> D: 1/5
+	hour(mapB, t0, players(6))                         // D -> B: only 1 was on
+	sc.build()
+
+	sc.check("first and last 15 minutes", `
+		SELECT start_players = 8 AND end_players = 4 FROM map_sessions WHERE canonical_map_id = 1 ORDER BY started LIMIT 1`)
+	sc.check("A: median of 3/4, 2/4 and 1/5", `
+		SELECT kept_changes = 3 AND kept_ratio BETWEEN 0.499 AND 0.501 FROM map_stats WHERE canonical_map_id = 1 AND window_key = '30d'`)
+	sc.check("B: one change, 8/3; its last session has no next map", `
+		SELECT kept_changes = 1 AND kept_ratio BETWEEN 2.66 AND 2.67 FROM map_stats WHERE canonical_map_id = 2 AND window_key = '30d'`)
+	sc.check("C: the next map came half an hour later", `
+		SELECT kept_changes = 0 AND kept_ratio IS NULL FROM map_stats WHERE canonical_map_id = 3 AND window_key = '30d'`)
+	sc.check("D: fewer than 2 players at the end", `
+		SELECT kept_changes = 0 FROM map_stats WHERE canonical_map_id = 4 AND window_key = '30d'`)
+}

@@ -137,6 +137,8 @@ const runsCTE = `
 	  FROM grouped GROUP BY server_id, grp, canonical_map_id
 	)`
 
+// start_players and end_players are means over three 5-minute buckets. Samples
+// taken while the server was down are left out rather than counted as empty.
 const buildSessionsSQL = `
 	WITH h AS (
 	  SELECT h.id, h.server_id, mc.canonical_map_id, h.valid_from,
@@ -150,14 +152,20 @@ const buildSessionsSQL = `
 	  SELECT * FROM runs WHERE ended < now() - interval '1 hour'
 	)
 	INSERT INTO map_sessions (first_history_id, server_id, canonical_map_id, started, ended,
-	                          history_rows, online_minutes, peak)
+	                          history_rows, online_minutes, peak, start_players, end_players)
 	SELECT s.first_history_id, $1::int, s.canonical_map_id, s.started, s.ended,
-	       s.history_rows, u.online_minutes, u.peak
+	       s.history_rows, u.online_minutes, u.peak, u.start_players, u.end_players
 	FROM s
 	CROSS JOIN LATERAL (
 	  SELECT (count(DISTINCT m.bucket) FILTER (WHERE m.online_samples > 0) * 5)::int
 	           * CASE WHEN count(*) = 0 THEN NULL ELSE 1 END AS online_minutes,
-	         max(m.max_players)::int AS peak
+	         max(m.max_players)::int AS peak,
+	         sum(m.sum_players) FILTER (WHERE m.bucket < time_bucket('5 minutes', s.started) + interval '15 minutes')
+	           / NULLIF(sum(m.online_samples) FILTER (WHERE m.bucket < time_bucket('5 minutes', s.started) + interval '15 minutes'), 0)::real
+	           AS start_players,
+	         sum(m.sum_players) FILTER (WHERE m.bucket >= time_bucket('5 minutes', s.ended - interval '15 minutes'))
+	           / NULLIF(sum(m.online_samples) FILTER (WHERE m.bucket >= time_bucket('5 minutes', s.ended - interval '15 minutes')), 0)::real
+	           AS end_players
 	  FROM server_stats_5m m
 	  JOIN map_canonical mc ON mc.map_id = m.map_registry_id
 	  WHERE m.server_id = $1::int
@@ -328,6 +336,27 @@ const unstoredRunsSQL = `
 	) p
 `
 
+// The sessions the report counts, each with the share of its players that are
+// there for the next map. Only a real change of map has one: to a different
+// map, within 10 minutes, with at least 2 players on at the end. Placeholder
+// maps are left out before looking for the next one, since a restarting server
+// often reports "Unknown" for a moment between two maps.
+const sessionsSQL = `
+	CREATE TEMP TABLE sessions ON COMMIT DROP AS
+	SELECT f.*, CASE WHEN n.map_id <> f.canonical_map_id AND f.end_players >= 2
+	                  AND n.started BETWEEN f.ended AND f.ended + interval '10 minutes'
+	                 THEN n.start_players / f.end_players END AS kept_ratio
+	FROM map_sessions_folded f
+	LEFT JOIN (
+	  SELECT s.first_history_id, LEAD(s.canonical_map_id) OVER w AS map_id,
+	         LEAD(s.started) OVER w AS started, LEAD(s.start_players) OVER w AS start_players
+	  FROM map_sessions s
+	  JOIN map_canonical mc ON mc.map_id = s.canonical_map_id
+	  WHERE NOT mc.is_junk
+	  WINDOW w AS (PARTITION BY s.server_id ORDER BY s.started, s.first_history_id)
+	) n ON n.first_history_id = f.first_history_id
+`
+
 // Sandbox has no match to finish, so it is left out of every match length.
 // 1 is the game's own ordinal (common/Gamemode.ts).
 const hasMatchLength = `r.game_mode <> 1`
@@ -357,13 +386,15 @@ const buildMapStatsSQL = `
 	  GROUP BY key, canonical_map_id
 	), s AS (
 	  SELECT key, canonical_map_id, count(*) AS sessions,
-	         percentile_cont(0.5) WITHIN GROUP (ORDER BY online_minutes) AS median_minutes
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY online_minutes) AS median_minutes,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY kept_ratio) AS kept_ratio,
+	         count(kept_ratio) AS kept_changes
 	  FROM (
-	    SELECT w.key, f.canonical_map_id, f.online_minutes
-	    FROM windows w JOIN map_sessions_folded f ON w.since IS NULL OR f.ended >= w.since
+	    SELECT w.key, f.canonical_map_id, f.online_minutes, f.kept_ratio
+	    FROM windows w JOIN sessions f ON w.since IS NULL OR f.ended >= w.since
 	    WHERE f.peak >= 2
 	    UNION ALL
-	    SELECT w.key, r.canonical_map_id, NULL  -- no length yet, which the median skips
+	    SELECT w.key, r.canonical_map_id, NULL, NULL  -- not finished, so the medians skip it
 	    FROM windows w CROSS JOIN unstored_runs r
 	    WHERE r.counted AND r.peak >= 2
 	  ) x
@@ -375,14 +406,14 @@ const buildMapStatsSQL = `
 	)
 	INSERT INTO map_stats (canonical_map_id, window_key, game_mode, player_hours, prev_player_hours,
 	                       peak, peak_at, populated_hours, avg_when_populated, servers, sessions,
-	                       median_minutes, first_seen, last_played, live_since, computed_at)
+	                       median_minutes, kept_ratio, kept_changes, first_seen, last_played, live_since, computed_at)
 	SELECT r.canonical_map_id, w.key, r.game_mode,
 	       COALESCE(u.player_hours, 0),
 	       CASE WHEN w.key IN ('24h', '7d', '30d') THEN COALESCE(u.prev_player_hours, 0) END,
 	       u.peak, u.peak_at, COALESCE(u.populated_hours, 0),
 	       u.populated_player_hours / NULLIF(u.populated_hours, 0),
 	       COALESCE(u.servers, 0), COALESCE(s.sessions, 0),
-	       CASE WHEN ` + hasMatchLength + ` THEN s.median_minutes END,
+	       CASE WHEN ` + hasMatchLength + ` THEN s.median_minutes END, s.kept_ratio, COALESCE(s.kept_changes, 0),
 	       r.first_seen, l.last_played, live.live_since, now()
 	FROM reported r
 	CROSS JOIN windows w
@@ -415,7 +446,7 @@ const buildMapOverviewSQL = `
 	               count(*) FILTER (WHERE online_minutes >= 90  AND online_minutes < 120),
 	               count(*) FILTER (WHERE online_minutes >= 120)]::int[] AS length_hist
 	  FROM windows w
-	  JOIN map_sessions_folded f ON w.since IS NULL OR f.ended >= w.since
+	  JOIN sessions f ON w.since IS NULL OR f.ended >= w.since
 	  JOIN reported r ON r.canonical_map_id = f.canonical_map_id
 	  WHERE f.peak >= 2 AND ` + hasMatchLength + `
 	  GROUP BY GROUPING SETS ((w.key, r.game_mode), (w.key))
@@ -442,6 +473,7 @@ func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, e
 			mapStatsLock,
 			fmt.Sprintf(reportedMapsSQL, minPlays),
 			reportWindowsSQL,
+			sessionsSQL,
 			unstoredRunsSQL,
 			`DELETE FROM map_stats`,
 			buildMapStatsSQL,

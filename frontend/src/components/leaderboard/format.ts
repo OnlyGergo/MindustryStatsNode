@@ -7,6 +7,9 @@ export const formatInt = (v: number): string => nf.format(v);
 /** Signed whole-number delta with a real minus sign. */
 export const formatSigned = (v: number): string => `${v > 0 ? "+" : v < 0 ? "−" : ""}${nf.format(Math.abs(v))}`;
 
+/** A fraction as a signed percentage: 0.4 is "+40%". */
+export const formatSignedPct = (v: number): string => `${formatSigned(Math.round(v * 100))}%`;
+
 export const pctChange = (cur: number, prev: number): number | null =>
   prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
 
