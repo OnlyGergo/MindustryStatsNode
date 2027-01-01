@@ -77,7 +77,9 @@ maintain it themselves:
 - The primary retries flagged servers on its daily full sweep, and takes back
   any that answer. Silence there is ignored.
 - If a flagged server gets no sample for two intervals, the secondary is down,
-  and the primary polls it again.
+  and the primary tries it again every cycle. An answer moves it back; silence
+  is still ignored, so its history has a gap rather than false offline samples.
+  When retiring the secondary for good, clear the flags (see migration 59).
 
 Set `DATA_COLLECTION_INTERVAL_MS` to the same value on both. The secondary
 defaults to no log files (`LOG_DIR=off`), 6 database connections and a smaller

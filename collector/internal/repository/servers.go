@@ -81,7 +81,10 @@ type StatRow struct {
 // primary polls the unblocked servers, plus the blocked ones on a full sweep (to
 // notice it can reach them again) or when the secondary has gone quiet.  The
 // secondary polls the blocked ones, and tries those the primary has not reached
-// for a while.  An answer hands the server over, see BulkUpdateLastSeen.
+// for a while.  An answer hands the server over, see BulkUpdateLastSeen.  Only
+// the collector a server is assigned to records its silence: the other one not
+// reaching it says nothing, so while the secondary is down its servers get a gap
+// rather than false offline samples.
 func (r *Repository) GetServers(ctx context.Context, q ServerQuery) ([]ServerRecord, error) {
 	// A retired row is closed history for an address that may since have been
 	// reassigned to a new row -- polling it would hit whatever now answers on
@@ -107,9 +110,7 @@ func (r *Repository) GetServers(ctx context.Context, q ServerQuery) ([]ServerRec
 			WHERE s.retired_at IS NULL
 		)
 		SELECT l.id, l.host, l.port, COALESCE(g.name, 'Unknown') AS name,
-		       CASE WHEN $2 THEN l.datacenter_blocked
-		            ELSE NOT l.datacenter_blocked OR l.stale
-		       END AS record_offline
+		       l.datacenter_blocked = $2 AS record_offline
 		FROM live l
 		LEFT JOIN server_groups g ON g.id = l.server_group_id
 		WHERE CASE WHEN $2 THEN

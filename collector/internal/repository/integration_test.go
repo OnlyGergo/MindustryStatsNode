@@ -611,7 +611,7 @@ func TestGetServersSplitsBetweenCollectors(t *testing.T) {
 		{"unreachable", false, false, time.Minute, time.Hour, "+off", "+off", "+"},
 		{"blocked-up", true, true, time.Minute, time.Minute, "", "+", "+off"},
 		{"blocked-down", true, false, time.Minute, time.Hour, "", "+", "+off"},
-		{"blocked-stale", true, true, 11 * time.Minute, 11 * time.Minute, "+off", "+off", "+off"},
+		{"blocked-stale", true, true, 11 * time.Minute, 11 * time.Minute, "+", "+", "+off"},
 	}
 	for _, s := range states {
 		seedServers(t, repo, repository.ServerInput{Name: "N", Host: s.host, Port: 6567})
