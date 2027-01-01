@@ -107,6 +107,8 @@ export interface MapDetails {
     firstSeen: number;
     /** Day (YYYY-MM-DD, UTC) it last had a player. */
     lastPlayed: string | null;
+    /** Start (ms) of the longest run still going on an online server; null when none is. */
+    liveSince: number | null;
     /** Servers that have hosted it, all time. */
     serversAllTime: number;
     /** Worth a place in search engines; thin maps are noindex. */
@@ -120,7 +122,7 @@ export interface MapDetails {
         peakAt: number | null;
         /** Mean players over the hours at least two were on. */
         avgPlayers: number | null;
-        /** Runs of the map with at least two players on. */
+        /** Runs of the map with at least two players on, including any still going. */
         sessions: number;
         medianMinutes: number | null;
         /** By player-hours; null when unplayed. */

@@ -141,7 +141,7 @@ const MapDetail: React.FC<{ details: MapDetails }> = ({ details }) => {
       value: s.avgPlayers === null ? "–" : s.avgPlayers.toFixed(1),
       title: "While at least 2 players were on",
     },
-    { label: "Times played", value: formatInt(s.sessions), title: "Matches with at least 2 players" },
+    { label: "Times played", value: formatInt(s.sessions), title: "Matches with at least 2 players, including any still running" },
     { label: "Median match", value: s.medianMinutes === null ? "–" : formatMinutes(s.medianMinutes) },
     { label: "Rank", value: s.rank === null ? "–" : `#${formatInt(s.rank)}`, sub: `of ${formatInt(s.rankedMaps)}`, title: "By player-hours, all modes" },
   ];
@@ -165,6 +165,7 @@ const MapDetail: React.FC<{ details: MapDetails }> = ({ details }) => {
                 <span>· hosted on {plural(details.serversAllTime, "server")}</span>
                 <span>· updated <span suppressHydrationWarning>{formatRelativeTime(details.computedAt)}</span></span>
                 <span className="tag">{getVanillaModeName(details.gameMode)}</span>
+                {details.liveSince !== null && <span className="pill-good">On since {formatUtcDate(details.liveSince)}</span>}
               </span>
             }
             right={

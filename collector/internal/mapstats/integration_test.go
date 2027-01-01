@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/OnlyGergo/MindustryStatsNode/collector/internal/config"
@@ -181,4 +182,159 @@ func TestAgainstPostgres(t *testing.T) {
 	if at := scalar[time.Time](t, pool, `SELECT max(computed_at) FROM map_stats`); time.Since(at) > time.Minute {
 		t.Errorf("report is from %s", at)
 	}
+}
+
+// ── Scenarios ───────────────────────────────────────────────────────────────
+// Small hand-made histories for statistics the rotation above is too regular to
+// pin down.
+
+// Registry ids: the map names a scenario can use. 1-5 survival, 6 sandbox, 7 a placeholder.
+const (
+	mapA = iota + 1
+	mapB
+	mapC
+	mapD
+	mapE
+	mapSandbox
+	mapUnknown
+)
+
+type scenario struct {
+	t       *testing.T
+	pool    *pgxpool.Pool
+	now     time.Time
+	history [][]any
+	stats   [][]any
+}
+
+// newScenario empties the database and registers the servers (1..n) and maps.
+func newScenario(t *testing.T, servers int) *scenario {
+	t.Helper()
+	dsn := os.Getenv("COLLECTOR_TEST_DSN")
+	if dsn == "" {
+		t.Skip("COLLECTOR_TEST_DSN is not set; skipping database integration tests")
+	}
+	pool, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	sc := &scenario{t: t, pool: pool, now: time.Now().UTC().Truncate(5 * time.Minute)}
+	sc.exec(`TRUNCATE server_stats, server_current, server_maps_history, server_maps_registry, gamemode_registry,
+	                  servers, server_groups, map_hourly, map_daily, map_overview, map_stats_state RESTART IDENTITY CASCADE`)
+	sc.exec(`INSERT INTO server_groups (id, name) VALUES (1, 'Net')`)
+	sc.exec(`INSERT INTO servers (id, host, port, server_group_id, created_at)
+	         SELECT i, 'h' || i, 6567, 1, now() - interval '90 days' + i * interval '1 minute' FROM generate_series(1, $1::int) i`, servers)
+	sc.exec(`INSERT INTO gamemode_registry (id, game_mode, mode_name, clean_name) VALUES (1, 0, '', 'Survival'), (2, 1, '', 'Sandbox')`)
+	sc.exec(`INSERT INTO server_maps_registry (id, map_name, game_mode, mode_name, gamemode_id) VALUES
+	         (1, 'A', 0, '', 1), (2, 'B', 0, '', 1), (3, 'C', 0, '', 1), (4, 'D', 0, '', 1), (5, 'E', 0, '', 1),
+	         (6, 'Box', 1, '', 2), (7, 'Unknown', 0, '', 1)`)
+	return sc
+}
+
+func (sc *scenario) exec(sql string, args ...any) {
+	sc.t.Helper()
+	if _, err := sc.pool.Exec(context.Background(), sql, args...); err != nil {
+		sc.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+// sample is one poll; players < 0 is an offline one.
+type sample struct{ players, wave int }
+
+// run puts a server on a map from..to with one poll every 5 minutes. A zero
+// "to" leaves the history row open, with polls up to now.
+func (sc *scenario) run(server, mapID int, from, to time.Time, at func(t time.Time) sample) {
+	var validTo any
+	last := sc.now
+	if !to.IsZero() {
+		validTo, last = to, to
+	}
+	sc.history = append(sc.history, []any{server, mapID, from, validTo})
+	for t := from; t.Before(last); t = t.Add(5 * time.Minute) {
+		if s := at(t); s.players < 0 {
+			sc.stats = append(sc.stats, []any{server, t, 0, nil, false, nil})
+		} else {
+			sc.stats = append(sc.stats, []any{server, t, s.players, s.wave, true, mapID})
+		}
+	}
+}
+
+// players is a run with a constant player count.
+func players(n int) func(time.Time) sample {
+	return func(time.Time) sample { return sample{players: n, wave: 1} }
+}
+
+// build writes the runs and cycles once. server_current is each server's last poll.
+func (sc *scenario) build() {
+	sc.t.Helper()
+	ctx := context.Background()
+	if _, err := sc.pool.CopyFrom(ctx, pgx.Identifier{"server_maps_history"},
+		[]string{"server_id", "map_id", "valid_from", "valid_to"}, pgx.CopyFromRows(sc.history)); err != nil {
+		sc.t.Fatal(err)
+	}
+	if _, err := sc.pool.CopyFrom(ctx, pgx.Identifier{"server_stats"},
+		[]string{"server_id", "timestamp", "players", "wave", "online", "map_registry_id"}, pgx.CopyFromRows(sc.stats)); err != nil {
+		sc.t.Fatal(err)
+	}
+	sc.exec(`INSERT INTO server_current (server_id, timestamp, players, online, map_registry_id)
+	         SELECT DISTINCT ON (server_id) server_id, timestamp, players, online, map_registry_id
+	         FROM server_stats ORDER BY server_id, timestamp DESC`)
+	sc.history, sc.stats = nil, nil
+	sc.cycle(1)
+}
+
+func (sc *scenario) cycle(minPlays int) {
+	sc.t.Helper()
+	s := &Service{cfg: config.MapStatsConfig{MinPlays: minPlays}, repo: repository.New(sc.pool, false), log: logging.New("test")}
+	if err := s.Cycle(context.Background(), false); err != nil {
+		sc.t.Fatal(err)
+	}
+}
+
+// check runs a query returning one boolean.
+func (sc *scenario) check(what, sql string) {
+	sc.t.Helper()
+	if !scalar[bool](sc.t, sc.pool, `SELECT COALESCE((`+sql+`), false)`) {
+		sc.t.Errorf("%s: not true: %s", what, sql)
+	}
+}
+
+func TestRunningMapsCount(t *testing.T) {
+	sc := newScenario(t, 6)
+	ago := func(d time.Duration) time.Time { return sc.now.Add(-d) }
+
+	sc.run(1, mapA, ago(40*time.Hour), ago(39*time.Hour), players(3))
+	sc.run(1, mapB, ago(39*time.Hour), time.Time{}, players(4)) // still on, past the 24h window's start
+	sc.run(2, mapC, ago(3*time.Hour), ago(20*time.Minute), players(4))
+	sc.run(2, mapA, ago(20*time.Minute), time.Time{}, players(1)) // live, but never two players
+	// Down for two hours: the row is open, the server is not online.
+	sc.run(3, mapD, ago(30*time.Hour), time.Time{}, func(t time.Time) sample {
+		if t.After(ago(2 * time.Hour)) {
+			return sample{players: -1}
+		}
+		return sample{players: 5}
+	})
+	// A second address of server 1 sees the same run: one match, not two.
+	sc.run(4, mapB, ago(38*time.Hour), time.Time{}, players(4))
+	// An excluded hub.
+	sc.run(5, mapE, ago(30*time.Hour), time.Time{}, players(9))
+	sc.exec(`SELECT merge_server_families(4, 1)`)
+	sc.exec(`INSERT INTO aggregate_excluded_families (canonical_id) VALUES (5)`)
+	sc.build()
+
+	const b24 = ` FROM map_stats WHERE canonical_map_id = 2 AND window_key = '24h'`
+	sc.check("an open run is played once in the 24h window", `SELECT sessions = 1`+b24)
+	sc.check("an open run has no length", `SELECT median_minutes IS NULL`+b24)
+	sc.check("live since the family's first address saw it",
+		`SELECT live_since = (SELECT valid_from FROM server_maps_history WHERE server_id = 1 AND map_id = 2)`+b24)
+	sc.check("a run too recent to store counts, but is not live",
+		`SELECT sessions = 1 AND live_since IS NULL FROM map_stats WHERE canonical_map_id = 3 AND window_key = 'all'`)
+	sc.check("the run that is too recent is not stored", `SELECT count(*) = 0 FROM map_sessions WHERE canonical_map_id = 3`)
+	sc.check("a run without two players is live but not played",
+		`SELECT sessions = 1 AND live_since IS NOT NULL FROM map_stats WHERE canonical_map_id = 1 AND window_key = 'all'`)
+	sc.check("an open row on a server that is down is neither",
+		`SELECT sessions = 0 AND live_since IS NULL FROM map_stats WHERE canonical_map_id = 4 AND window_key = 'all'`)
+	sc.check("an excluded hub's map is neither",
+		`SELECT sessions = 0 AND live_since IS NULL FROM map_stats WHERE canonical_map_id = 5 AND window_key = 'all'`)
 }

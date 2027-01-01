@@ -121,26 +121,33 @@ func (r *Repository) ServersWithMapHistory(ctx context.Context) ([]int, error) {
 	return ids, wrapRead("ServersWithMapHistory", err)
 }
 
+// Joins the history rows in a CTE "h" into runs of one map on one server: a row
+// continues the run before it when the map is the same and the gap is at most
+// 10 minutes.  A run that is still open ends at infinity.
+const runsCTE = `
+	marked AS (
+	  SELECT *, (LAG(canonical_map_id) OVER w IS DISTINCT FROM canonical_map_id
+	             OR valid_from > LAG(valid_to) OVER w + interval '10 minutes')::int AS is_new
+	  FROM h WINDOW w AS (PARTITION BY server_id ORDER BY valid_from, id)
+	), grouped AS (
+	  SELECT *, sum(is_new) OVER (PARTITION BY server_id ORDER BY valid_from, id) AS grp FROM marked
+	), runs AS (
+	  SELECT (array_agg(id ORDER BY valid_from, id))[1] AS first_history_id, server_id, canonical_map_id,
+	         min(valid_from) AS started, max(valid_to) AS ended, count(*) AS history_rows
+	  FROM grouped GROUP BY server_id, grp, canonical_map_id
+	)`
+
 const buildSessionsSQL = `
 	WITH h AS (
-	  SELECT h.id, mc.canonical_map_id, h.valid_from,
+	  SELECT h.id, h.server_id, mc.canonical_map_id, h.valid_from,
 	         COALESCE(h.valid_to, 'infinity') AS valid_to
 	  FROM server_maps_history h
 	  JOIN map_canonical mc ON mc.map_id = h.map_id
 	  WHERE h.server_id = $1::int
 	    AND h.valid_from >= COALESCE(
 	      (SELECT max(started) FROM map_sessions WHERE server_id = $1::int), '-infinity')
-	), marked AS (
-	  SELECT *, (LAG(canonical_map_id) OVER w IS DISTINCT FROM canonical_map_id
-	             OR valid_from > LAG(valid_to) OVER w + interval '10 minutes')::int AS is_new
-	  FROM h WINDOW w AS (ORDER BY valid_from, id)
-	), grouped AS (
-	  SELECT *, sum(is_new) OVER (ORDER BY valid_from, id) AS grp FROM marked
-	), s AS (
-	  SELECT (array_agg(id ORDER BY valid_from, id))[1] AS first_history_id, canonical_map_id,
-	         min(valid_from) AS started, max(valid_to) AS ended, count(*) AS history_rows
-	  FROM grouped GROUP BY grp, canonical_map_id
-	  HAVING max(valid_to) < now() - interval '1 hour'
+	), ` + runsCTE + `, s AS (
+	  SELECT * FROM runs WHERE ended < now() - interval '1 hour'
 	)
 	INSERT INTO map_sessions (first_history_id, server_id, canonical_map_id, started, ended,
 	                          history_rows, online_minutes, peak)
@@ -258,6 +265,69 @@ const reportWindowsSQL = `
 	             ('12m', interval '12 months'), ('all', NULL)) v(key, len)
 `
 
+// The runs map_sessions does not hold yet: still open, or ended too recently.
+// History rows stay open when a server goes down, so an open run only counts as
+// live while its server is online and still on that map.
+//
+// The peak reads hourly rows for the hours the run fills completely (no other
+// map was on then) and 5-minute rows for its edges, as a run can last months.
+// "counted" folds families as map_sessions_folded does, with stored sessions
+// taking precedence; live_since looks at every live run.
+const unstoredRunsSQL = `
+	CREATE TEMP TABLE unstored_runs ON COMMIT DROP AS
+	WITH h AS (
+	  SELECT h.id, h.server_id, mc.canonical_map_id, h.valid_from,
+	         COALESCE(h.valid_to, 'infinity') AS valid_to
+	  FROM server_maps_history h
+	  JOIN map_canonical mc ON mc.map_id = h.map_id
+	  LEFT JOIN (SELECT server_id, max(started) AS started
+	             FROM map_sessions GROUP BY server_id) s ON s.server_id = h.server_id
+	  WHERE s.started IS NULL OR h.valid_from >= s.started
+	), ` + runsCTE + `, kept AS (
+	  SELECT r.*, sc.canonical_id AS family_id, r.ended = 'infinity' AS live,
+	         time_bucket('1 hour', r.started) + interval '1 hour' AS full_from,
+	         CASE WHEN r.ended = 'infinity' THEN 'infinity' ELSE time_bucket('1 hour', r.ended) END AS full_to
+	  FROM runs r
+	  JOIN server_canonical sc ON sc.server_id = r.server_id
+	  WHERE NOT EXISTS (SELECT 1 FROM map_sessions s WHERE s.first_history_id = r.first_history_id)
+	    AND NOT EXISTS (SELECT 1 FROM aggregate_excluded_families x WHERE x.canonical_id = sc.canonical_id)
+	    AND (r.ended < 'infinity' OR EXISTS (
+	      SELECT 1 FROM server_current c
+	      JOIN map_canonical cm ON cm.map_id = c.map_registry_id
+	      WHERE c.server_id = r.server_id AND cm.canonical_map_id = r.canonical_map_id
+	        AND c.online AND c.timestamp > now() - interval '1 hour'))
+	)
+	SELECT k.canonical_map_id, k.family_id, k.started, k.live, p.peak,
+	       NOT EXISTS (
+	         SELECT 1 FROM kept o
+	         WHERE o.family_id = k.family_id AND o.canonical_map_id = k.canonical_map_id
+	           AND o.server_id < k.server_id AND o.started <= k.ended AND o.ended >= k.started)
+	       AND NOT EXISTS (
+	         SELECT 1 FROM server_canonical sc
+	         JOIN map_sessions o ON o.server_id = sc.server_id
+	         WHERE sc.canonical_id = k.family_id AND o.canonical_map_id = k.canonical_map_id
+	           AND o.server_id <> k.server_id AND o.started <= k.ended AND o.ended >= k.started) AS counted
+	FROM kept k
+	CROSS JOIN LATERAL (
+	  SELECT max(e.max_players)::int AS peak
+	  FROM (
+	    SELECT m.max_players
+	    FROM server_stats_1h m
+	    WHERE m.server_id = k.server_id AND m.bucket >= k.full_from AND m.bucket < k.full_to
+	    UNION ALL
+	    SELECT m.max_players
+	    FROM server_stats_5m m JOIN map_canonical mc ON mc.map_id = m.map_registry_id
+	    WHERE m.server_id = k.server_id AND mc.canonical_map_id = k.canonical_map_id
+	      AND m.bucket >= time_bucket('5 minutes', k.started) AND m.bucket < k.full_from AND m.bucket <= k.ended
+	    UNION ALL
+	    SELECT m.max_players
+	    FROM server_stats_5m m JOIN map_canonical mc ON mc.map_id = m.map_registry_id
+	    WHERE NOT k.live AND m.server_id = k.server_id AND mc.canonical_map_id = k.canonical_map_id
+	      AND m.bucket >= GREATEST(k.full_from, k.full_to) AND m.bucket <= k.ended
+	  ) e
+	) p
+`
+
 const buildMapStatsSQL = `
 	WITH usage AS (
 	  SELECT w.key, w.since, h.canonical_map_id, h.family_id, h.bucket AS at, h.bucket AS peak_at,
@@ -282,26 +352,38 @@ const buildMapStatsSQL = `
 	  FROM (SELECT *, (key IN ('12m', 'all') OR at >= since) AS cur FROM usage) x
 	  GROUP BY key, canonical_map_id
 	), s AS (
-	  SELECT w.key, f.canonical_map_id, count(*) AS sessions,
-	         percentile_cont(0.5) WITHIN GROUP (ORDER BY f.online_minutes) AS median_minutes
-	  FROM windows w JOIN map_sessions_folded f ON w.since IS NULL OR f.ended >= w.since
-	  WHERE f.peak >= 2
-	  GROUP BY w.key, f.canonical_map_id
+	  SELECT key, canonical_map_id, count(*) AS sessions,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY online_minutes) AS median_minutes
+	  FROM (
+	    SELECT w.key, f.canonical_map_id, f.online_minutes
+	    FROM windows w JOIN map_sessions_folded f ON w.since IS NULL OR f.ended >= w.since
+	    WHERE f.peak >= 2
+	    UNION ALL
+	    SELECT w.key, r.canonical_map_id, NULL  -- no length yet, which the median skips
+	    FROM windows w CROSS JOIN unstored_runs r
+	    WHERE r.counted AND r.peak >= 2
+	  ) x
+	  GROUP BY key, canonical_map_id
+	), live AS (
+	  SELECT canonical_map_id, min(started) AS live_since FROM unstored_runs WHERE live GROUP BY 1
 	), last AS (
 	  SELECT canonical_map_id, max(day) AS last_played FROM map_daily GROUP BY 1
 	)
-	INSERT INTO map_stats
+	INSERT INTO map_stats (canonical_map_id, window_key, game_mode, player_hours, prev_player_hours,
+	                       peak, peak_at, populated_hours, avg_when_populated, servers, sessions,
+	                       median_minutes, first_seen, last_played, live_since, computed_at)
 	SELECT r.canonical_map_id, w.key, r.game_mode,
 	       COALESCE(u.player_hours, 0),
 	       CASE WHEN w.key IN ('24h', '7d', '30d') THEN COALESCE(u.prev_player_hours, 0) END,
 	       u.peak, u.peak_at, COALESCE(u.populated_hours, 0),
 	       u.populated_player_hours / NULLIF(u.populated_hours, 0),
 	       COALESCE(u.servers, 0), COALESCE(s.sessions, 0), s.median_minutes,
-	       r.first_seen, l.last_played, now()
+	       r.first_seen, l.last_played, live.live_since, now()
 	FROM reported r
 	CROSS JOIN windows w
 	LEFT JOIN u ON u.canonical_map_id = r.canonical_map_id AND u.key = w.key
 	LEFT JOIN s ON s.canonical_map_id = r.canonical_map_id AND s.key = w.key
+	LEFT JOIN live ON live.canonical_map_id = r.canonical_map_id
 	LEFT JOIN last l ON l.canonical_map_id = r.canonical_map_id
 	WHERE w.key = 'all' OR u.player_hours > 0 OR u.prev_player_hours > 0
 `
@@ -355,6 +437,7 @@ func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, e
 			mapStatsLock,
 			fmt.Sprintf(reportedMapsSQL, minPlays),
 			reportWindowsSQL,
+			unstoredRunsSQL,
 			`DELETE FROM map_stats`,
 			buildMapStatsSQL,
 			`DELETE FROM map_overview`,

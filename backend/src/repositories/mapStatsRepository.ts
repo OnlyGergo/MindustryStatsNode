@@ -245,6 +245,7 @@ export async function getMapDetails(id: number, window: MapWindow, tz: string): 
         computedAt,
         firstSeen,
         lastPlayed: all.last_played_day ?? null,
+        liveSince: all.live_since ? ms(all.live_since) : null,
         serversAllTime: Number(all.servers),
         indexable: Number(all.player_hours) >= MIN_INDEXABLE_HOURS,
         stats: {
