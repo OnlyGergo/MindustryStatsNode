@@ -137,6 +137,11 @@ const runsCTE = `
 	  FROM grouped GROUP BY server_id, grp, canonical_map_id
 	)`
 
+// waveSanityMax: waves at or above this are a server reporting an "infinite"
+// counter (int32 max), not a wave anyone reached. Same value as
+// WAVE_SANITY_MAX in backend/src/repositories/leaderboardRepository.ts.
+const waveSanityMax = `10000`
+
 // start_players and end_players are means over three 5-minute buckets. Samples
 // taken while the server was down are left out rather than counted as empty.
 const buildSessionsSQL = `
@@ -152,14 +157,15 @@ const buildSessionsSQL = `
 	  SELECT * FROM runs WHERE ended < now() - interval '1 hour'
 	)
 	INSERT INTO map_sessions (first_history_id, server_id, canonical_map_id, started, ended,
-	                          history_rows, online_minutes, peak, start_players, end_players)
+	                          history_rows, online_minutes, peak, start_players, end_players, max_wave)
 	SELECT s.first_history_id, $1::int, s.canonical_map_id, s.started, s.ended,
-	       s.history_rows, u.online_minutes, u.peak, u.start_players, u.end_players
+	       s.history_rows, u.online_minutes, u.peak, u.start_players, u.end_players, u.max_wave
 	FROM s
 	CROSS JOIN LATERAL (
 	  SELECT (count(DISTINCT m.bucket) FILTER (WHERE m.online_samples > 0) * 5)::int
 	           * CASE WHEN count(*) = 0 THEN NULL ELSE 1 END AS online_minutes,
 	         max(m.max_players)::int AS peak,
+	         max(m.max_wave) FILTER (WHERE m.max_wave > 0 AND m.max_wave < ` + waveSanityMax + `)::int AS max_wave,
 	         sum(m.sum_players) FILTER (WHERE m.bucket < time_bucket('5 minutes', s.started) + interval '15 minutes')
 	           / NULLIF(sum(m.online_samples) FILTER (WHERE m.bucket < time_bucket('5 minutes', s.started) + interval '15 minutes'), 0)::real
 	           AS start_players,
@@ -277,7 +283,7 @@ const reportWindowsSQL = `
 // History rows stay open when a server goes down, so an open run only counts as
 // live while its server is online and still on that map.
 //
-// The peak reads hourly rows for the hours the run fills completely (no other
+// The peak and wave read hourly rows for the hours the run fills completely (no other
 // map was on then) and 5-minute rows for its edges, as a run can last months.
 // "counted" folds families as map_sessions_folded does, with stored sessions
 // taking precedence; live_since looks at every live run.
@@ -305,7 +311,7 @@ const unstoredRunsSQL = `
 	      WHERE c.server_id = r.server_id AND cm.canonical_map_id = r.canonical_map_id
 	        AND c.online AND c.timestamp > now() - interval '1 hour'))
 	)
-	SELECT k.canonical_map_id, k.family_id, k.started, k.live, p.peak,
+	SELECT k.canonical_map_id, k.family_id, k.started, k.live, p.peak, p.max_wave,
 	       NOT EXISTS (
 	         SELECT 1 FROM kept o
 	         WHERE o.family_id = k.family_id AND o.canonical_map_id = k.canonical_map_id
@@ -317,18 +323,19 @@ const unstoredRunsSQL = `
 	           AND o.server_id <> k.server_id AND o.started <= k.ended AND o.ended >= k.started) AS counted
 	FROM kept k
 	CROSS JOIN LATERAL (
-	  SELECT max(e.max_players)::int AS peak
+	  SELECT max(e.max_players)::int AS peak,
+	         max(e.max_wave) FILTER (WHERE e.max_wave > 0 AND e.max_wave < ` + waveSanityMax + `)::int AS max_wave
 	  FROM (
-	    SELECT m.max_players
+	    SELECT m.max_players, m.max_wave
 	    FROM server_stats_1h m
 	    WHERE m.server_id = k.server_id AND m.bucket >= k.full_from AND m.bucket < k.full_to
 	    UNION ALL
-	    SELECT m.max_players
+	    SELECT m.max_players, m.max_wave
 	    FROM server_stats_5m m JOIN map_canonical mc ON mc.map_id = m.map_registry_id
 	    WHERE m.server_id = k.server_id AND mc.canonical_map_id = k.canonical_map_id
 	      AND m.bucket >= time_bucket('5 minutes', k.started) AND m.bucket < k.full_from AND m.bucket <= k.ended
 	    UNION ALL
-	    SELECT m.max_players
+	    SELECT m.max_players, m.max_wave
 	    FROM server_stats_5m m JOIN map_canonical mc ON mc.map_id = m.map_registry_id
 	    WHERE NOT k.live AND m.server_id = k.server_id AND mc.canonical_map_id = k.canonical_map_id
 	      AND m.bucket >= GREATEST(k.full_from, k.full_to) AND m.bucket <= k.ended
@@ -361,6 +368,9 @@ const sessionsSQL = `
 // 1 is the game's own ordinal (common/Gamemode.ts).
 const hasMatchLength = `r.game_mode <> 1`
 
+// Only Survival (0) is about waves.
+const hasWaves = `r.game_mode = 0 AND s.sessions > 0`
+
 const buildMapStatsSQL = `
 	WITH usage AS (
 	  SELECT w.key, w.since, h.canonical_map_id, h.family_id, h.bucket AS at, h.bucket AS peak_at,
@@ -388,13 +398,16 @@ const buildMapStatsSQL = `
 	  SELECT key, canonical_map_id, count(*) AS sessions,
 	         percentile_cont(0.5) WITHIN GROUP (ORDER BY online_minutes) AS median_minutes,
 	         percentile_cont(0.5) WITHIN GROUP (ORDER BY kept_ratio) AS kept_ratio,
-	         count(kept_ratio) AS kept_changes
+	         count(kept_ratio) AS kept_changes,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY max_wave) FILTER (WHERE finished) AS median_wave,
+	         count(max_wave) FILTER (WHERE finished) AS wave_runs,
+	         max(max_wave) AS best_wave
 	  FROM (
-	    SELECT w.key, f.canonical_map_id, f.online_minutes, f.kept_ratio
+	    SELECT w.key, f.canonical_map_id, f.online_minutes, f.kept_ratio, f.max_wave, true AS finished
 	    FROM windows w JOIN sessions f ON w.since IS NULL OR f.ended >= w.since
 	    WHERE f.peak >= 2
 	    UNION ALL
-	    SELECT w.key, r.canonical_map_id, NULL, NULL  -- not finished, so the medians skip it
+	    SELECT w.key, r.canonical_map_id, NULL, NULL, r.max_wave, false  -- no length or next map yet; medians skip it
 	    FROM windows w CROSS JOIN unstored_runs r
 	    WHERE r.counted AND r.peak >= 2
 	  ) x
@@ -406,7 +419,8 @@ const buildMapStatsSQL = `
 	)
 	INSERT INTO map_stats (canonical_map_id, window_key, game_mode, player_hours, prev_player_hours,
 	                       peak, peak_at, populated_hours, avg_when_populated, servers, sessions,
-	                       median_minutes, kept_ratio, kept_changes, first_seen, last_played, live_since, computed_at)
+	                       median_minutes, kept_ratio, kept_changes, median_wave, wave_runs, best_wave,
+	                       first_seen, last_played, live_since, computed_at)
 	SELECT r.canonical_map_id, w.key, r.game_mode,
 	       COALESCE(u.player_hours, 0),
 	       CASE WHEN w.key IN ('24h', '7d', '30d') THEN COALESCE(u.prev_player_hours, 0) END,
@@ -414,6 +428,10 @@ const buildMapStatsSQL = `
 	       u.populated_player_hours / NULLIF(u.populated_hours, 0),
 	       COALESCE(u.servers, 0), COALESCE(s.sessions, 0),
 	       CASE WHEN ` + hasMatchLength + ` THEN s.median_minutes END, s.kept_ratio, COALESCE(s.kept_changes, 0),
+	       CASE WHEN ` + hasWaves + ` THEN s.median_wave END,
+	       CASE WHEN ` + hasWaves + ` THEN s.wave_runs ELSE 0 END,
+	       CASE WHEN ` + hasWaves + ` THEN s.best_wave END,
+	      
 	       r.first_seen, l.last_played, live.live_since, now()
 	FROM reported r
 	CROSS JOIN windows w

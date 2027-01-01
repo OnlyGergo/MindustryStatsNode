@@ -11,8 +11,9 @@ import sequelize from '../config/database.js';
 import { QueryTypes } from 'sequelize';
 import {
     hasPreviousWindow, MAP_HEATMAP_DAYS, MATCH_LENGTH_BOUNDS, MIN_KEPT_CHANGES, MIN_TREND_HOURS,
+    MIN_WAVE_RUNS, SURVIVAL,
     type KeptPlayers, type MapDetails, type MapHeatCell, type MapHeatmapDays, type MapHost, type MapList,
-    type MapListItem, type MapOverview, type MapSort, type MapWindow, type RankedMap,
+    type MapListItem, type MapOverview, type MapSort, type MapWaves, type MapWindow, type RankedMap,
 } from '../../../common/models/maps.js';
 import { liveMemberSql } from './canonicalIdentity.js';
 import { attachServerRefs } from './leaderboardRepository.js';
@@ -21,6 +22,7 @@ import { fillHistory, historySlots, isNewIn, SLOT_ORIGIN, windowStart } from './
 
 const TOP_MAPS = 10;
 const TREND_MAPS = 5;
+const WAVE_MAPS = 10;
 const TOP_HOSTS = 5;
 /** Below this many all-time player-hours a map page is too thin to index. */
 const MIN_INDEXABLE_HOURS = 10;
@@ -38,6 +40,11 @@ const LIST_COLUMNS = `s.canonical_map_id AS id, r.map_name AS name, s.game_mode,
 function toKept(r: any): KeptPlayers {
     const changes = Number(r?.kept_changes ?? 0);
     return { changes, change: changes >= MIN_KEPT_CHANGES ? Number(r.kept_ratio) - 1 : null };
+}
+
+function toWaves(r: any): MapWaves {
+    const runs = Number(r?.wave_runs ?? 0);
+    return { runs, median: runs >= MIN_WAVE_RUNS ? numOrNull(r.median_wave) : null, best: numOrNull(r?.best_wave) };
 }
 
 function toListItem(r: any, window: MapWindow): MapListItem {
@@ -97,7 +104,7 @@ export async function getLeaderboardMaps(
 export async function getMapOverview(window: MapWindow, gameMode: number | null): Promise<MapOverview | null> {
     const trends = hasPreviousWindow(window);
     const replacements = {
-        window, mode: gameMode ?? -1, limit: TOP_MAPS, trendMaps: TREND_MAPS, minTrendHours: MIN_TREND_HOURS,
+        window, mode: gameMode ?? -1, limit: TOP_MAPS, trendMaps: TREND_MAPS, waveMaps: WAVE_MAPS, minTrendHours: MIN_TREND_HOURS,
     };
     const modeFilter = gameMode === null ? '' : 'AND s.game_mode = :mode';
     const trend = (direction: 'ASC' | 'DESC') => trends ? select(`
@@ -111,7 +118,7 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
         LIMIT :trendMaps
     `, replacements) : Promise.resolve([]);
 
-    const [overview, totals, top, rising, fading] = await Promise.all([
+    const [overview, totals, top, rising, fading, waves] = await Promise.all([
         select(`SELECT * FROM map_overview WHERE window_key IN (:window, 'all')`, replacements),
         select(`
             SELECT SUM(s.prev_player_hours)::float8 AS prev
@@ -120,6 +127,14 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
         select(rankedMapsSql(TOP_WHERE, TOP_ORDER, modeFilter), replacements),
         trend('DESC'),
         trend('ASC'),
+        gameMode === null || gameMode === SURVIVAL ? select(`
+            SELECT s.canonical_map_id AS id, r.map_name AS name, s.median_wave, s.wave_runs, s.best_wave
+            FROM map_stats s
+            JOIN server_maps_registry r ON r.id = s.canonical_map_id
+            WHERE s.window_key = :window AND s.best_wave IS NOT NULL
+            ORDER BY s.best_wave DESC, s.player_hours DESC, s.canonical_map_id
+            LIMIT :waveMaps
+        `, replacements) : Promise.resolve([]),
     ]);
 
     if (overview.length === 0) return null;
@@ -143,6 +158,7 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
         top: top.map((r) => toRankedMap(r, window)),
         rising: rising.map((r) => toListItem(r, window)),
         fading: fading.map((r) => toListItem(r, window)),
+        waves: waves.map((r) => ({ id: Number(r.id), name: r.name, waves: toWaves(r) })),
     };
 }
 
@@ -287,6 +303,7 @@ export async function getMapDetails(id: number, window: MapWindow, tz: string): 
             sessions: Number(row?.sessions ?? 0),
             medianMinutes: numOrNull(row?.median_minutes),
             kept: toKept(row),
+            waves: Number(all.game_mode) === SURVIVAL ? toWaves(row) : null,
             rank: Number(row?.player_hours ?? 0) > 0 ? Number(rank.rank) : null,
             rankedMaps: Number(rank.ranked),
         },

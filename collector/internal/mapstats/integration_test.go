@@ -401,3 +401,33 @@ func TestPlayersKeptAtMapChange(t *testing.T) {
 	sc.check("D: fewer than 2 players at the end", `
 		SELECT kept_changes = 0 FROM map_stats WHERE canonical_map_id = 4 AND window_key = '30d'`)
 }
+
+func TestWavesReached(t *testing.T) {
+	sc := newScenario(t, 2)
+	t0 := sc.now.Add(-60 * time.Hour)
+	run := func(server, mapID int, from, to time.Time, n, top int) {
+		sc.run(server, mapID, from, to, func(t time.Time) sample {
+			if top >= 10_000 && t.Sub(from) < 30*time.Minute {
+				return sample{players: n, wave: 12} // the real counter, before it breaks
+			}
+			return sample{players: n, wave: top}
+		})
+	}
+	// B between the runs of A, so each is its own.
+	for i, top := range []int{10, 20, 30, 40, 2_147_483_647} {
+		from := t0.Add(time.Duration(i) * 2 * time.Hour)
+		run(1, mapA, from, from.Add(time.Hour), 3, top)
+		run(1, mapB, from.Add(time.Hour), from.Add(2*time.Hour), 1, 500) // nobody to play with
+	}
+	run(1, mapSandbox, t0.Add(10*time.Hour), t0.Add(11*time.Hour), 3, 77)
+	run(2, mapA, sc.now.Add(-5*time.Hour), time.Time{}, 3, 90)
+	sc.build()
+
+	const stats = ` FROM map_stats WHERE window_key = '7d' AND canonical_map_id = `
+	sc.check("the broken counter is ignored, the waves before it are not",
+		`SELECT max(max_wave) = 40 AND min(max_wave) = 10 AND count(*) FILTER (WHERE max_wave = 12) = 1 FROM map_sessions WHERE canonical_map_id = 1`)
+	sc.check("median of the five finished runs", `SELECT median_wave = 20 AND wave_runs = 5`+stats+`1`)
+	sc.check("best includes the run still going", `SELECT best_wave = 90`+stats+`1`)
+	sc.check("no waves from runs without two players", `SELECT best_wave IS NULL AND wave_runs = 0`+stats+`2`)
+	sc.check("no waves outside Survival", `SELECT best_wave IS NULL AND sessions = 1`+stats+`6`)
+}

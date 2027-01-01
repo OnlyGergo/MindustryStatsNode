@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { hasMatchLength, hasPreviousWindow, mapMovement, MIN_TREND_HOURS } from "../../../../common/models/maps.ts";
-import type { MapListItem, MapOverview, RankedMap } from "../../../../common/models/maps.ts";
+import { hasMatchLength, hasPreviousWindow, mapMovement, MIN_TREND_HOURS, MIN_WAVE_RUNS } from "../../../../common/models/maps.ts";
+import type { MapListItem, MapOverview, MapWaveRow, RankedMap } from "../../../../common/models/maps.ts";
 import { getVanillaModeName } from "../../../../common/Gamemode.ts";
 import type { MapsSearch } from "../../routes/-mapsSearch.ts";
 import { formatRelativeTime } from "../../util/general.ts";
@@ -40,6 +40,13 @@ const topColumns = (max: number): Column<RankedMap>[] => [
   },
   { header: "Peak", align: "right", minor: true, cell: (m) => (m.peak === null ? "–" : formatInt(m.peak)) },
   { header: "Servers", align: "right", minor: true, cell: (m) => formatInt(m.servers) },
+];
+
+const waveColumns: Column<MapWaveRow>[] = [
+  { header: "Map", cell: (m) => <MapLink id={m.id} name={m.name} className="block truncate min-w-[8rem] max-w-[18rem]" /> },
+  { header: "Best wave", align: "right", cell: (m) => formatInt(m.waves.best ?? 0) },
+  { header: "Median", align: "right", cell: (m) => (m.waves.median === null ? "–" : formatInt(m.waves.median)) },
+  { header: "Runs", align: "right", minor: true, cell: (m) => formatInt(m.waves.runs) },
 ];
 
 const Movers: React.FC<{ maps: MapListItem[] }> = ({ maps }) =>
@@ -147,6 +154,17 @@ const MapsOverview: React.FC<{ overview: MapOverview }> = ({ overview: o }) => {
             </Panel>
           )}
         </div>
+
+        {o.waves.length > 0 && (
+          <div className="panel-row">
+            <Panel title="Highest waves" size="md" controls={<span className="text-xs text-dim">Survival, {WINDOW_LABEL[o.window]}</span>}>
+              <RankTable rows={o.waves} rowKey={(m) => m.id} columns={waveColumns} rank={(_, i) => i + 1} />
+              <p className="text-xs text-dim mt-2">
+                Best wave includes runs still going; the median needs {MIN_WAVE_RUNS} finished ones
+              </p>
+            </Panel>
+          </div>
+        )}
 
         <p className="text-[11px] text-dim">
           A map is one exact name and game mode. {trends && `Rising and fading leave out maps under ${MIN_TREND_HOURS} player-hours in both periods. `}

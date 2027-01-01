@@ -28,6 +28,24 @@ export interface KeptPlayers {
     changes: number;
 }
 
+/** Finished runs needed before a median wave is shown. */
+export const MIN_WAVE_RUNS = 5;
+
+export interface MapWaves {
+    /** Median over the finished runs; null under MIN_WAVE_RUNS. */
+    median: number | null;
+    runs: number;
+    /** Highest wave seen, including runs still going. */
+    best: number | null;
+}
+
+/** One line of the "Highest waves" list. */
+export interface MapWaveRow {
+    id: number;
+    name: string;
+    waves: MapWaves;
+}
+
 /** Upper bounds in minutes of the match length buckets; the last one is open. */
 export const MATCH_LENGTH_BOUNDS = [10, 20, 30, 45, 60, 90, 120] as const;
 
@@ -89,6 +107,8 @@ export interface MapOverview {
     top: RankedMap[];
     rising: MapListItem[];
     fading: MapListItem[];
+    /** Survival maps by the highest wave reached; empty when the mode filter is on another mode. */
+    waves: MapWaveRow[];
 }
 
 export interface MapList {
@@ -153,6 +173,8 @@ export interface MapDetails {
         sessions: number;
         medianMinutes: number | null;
         kept: KeptPlayers;
+        /** Survival maps only. */
+        waves: MapWaves | null;
         /** By player-hours; null when unplayed. */
         rank: number | null;
         rankedMaps: number;

@@ -146,6 +146,21 @@ const MapDetail: React.FC<{ details: MapDetails }> = ({ details }) => {
     ...(hasMatchLength(details.gameMode)
       ? [{ label: "Median match", value: s.medianMinutes === null ? "–" : formatMinutes(s.medianMinutes) }]
       : []),
+    ...(s.waves
+      ? [
+          {
+            label: "Median wave",
+            value: s.waves.median === null ? "–" : formatInt(s.waves.median),
+            sub: s.waves.median === null ? "not enough data yet" : `over ${plural(s.waves.runs, "run")}`,
+            title: "Highest wave of each finished run with at least 2 players",
+          },
+          {
+            label: "Best wave",
+            value: s.waves.best === null ? "–" : formatInt(s.waves.best),
+            title: "Including runs still going",
+          },
+        ]
+      : []),
     {
       label: "Players at map change",
       value: s.kept.change === null ? "–" : formatSignedPct(s.kept.change),

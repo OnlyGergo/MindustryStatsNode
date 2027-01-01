@@ -43,7 +43,8 @@ const HOUR_MS = 3_600_000;
 /**
  * Waves at or above this are a server reporting int32 max (2,147,483,647, an
  * "infinite" wave counter), not a wave anyone reached. Hours carrying one are
- * ignored for the waves section.
+ * ignored for the waves section. The collector's map statistics use the same
+ * limit (waveSanityMax in collector/internal/repository/mapstats.go).
  */
 const WAVE_SANITY_MAX = 10_000;
 
