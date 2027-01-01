@@ -12,6 +12,8 @@ supervisor="supervise-daemon"
 respawn_delay=10
 # 0 = keep retrying: the database may be out of reach for a while after boot.
 respawn_max=0
+# Leaves time for the last batch to be written on stop.
+retry="TERM/25/KILL/5"
 
 # /run is a tmpfs.
 output_log="/run/mindustry-collector/collector.log"
