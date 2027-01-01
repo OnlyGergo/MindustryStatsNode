@@ -77,6 +77,8 @@ Rules every read has to follow:
 
 Offline polls are stored as `players = 0, online = false`. The server and network history charts count only online samples (`FILTER (WHERE online)` / `online_samples > 0` in `buildPerCanonical`), so offline comes back NULL and `PlayerHistoryChart` shades it red; 0 means online with nobody on. A network is NULL only when every member is offline. Global (and the share/gamemode charts) still count offline as 0. Any `ORDER BY players DESC` over those rows needs `NULLS LAST`.
 
+"Online now" always goes through `backend/src/repositories/onlineNow.ts` (`isOnlineNow` / `recentSampleSql`): a `server_current` row older than 15 minutes is not online whatever it says, because nothing updates it while its collector is down.
+
 `servers.aggregate_exclude` is still in the table until `collector/migrations/48_drop_servers_aggregate_exclude.sql_pending` is renamed to `.sql`, which must happen only after the backend reading `aggregate_excluded_families` is live (the master backend reads the column). Nothing should read the column.
 
 Chart queries are all the same three-step shape: peak per (instant, canonical server) → sum across servers per instant → pick the busiest instant in each coarse bucket, then gapfill. Summing per-server bucket maxima instead would add up peaks that never coexisted.

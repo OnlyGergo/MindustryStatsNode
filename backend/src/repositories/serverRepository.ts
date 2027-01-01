@@ -18,6 +18,7 @@ import { QueryTypes } from 'sequelize';
 import {CURRENT_DATA_FRESH_THRESHOLD, MAX_REALISTIC_PLAYERCOUNT} from "../const.js";
 import { liveMemberSql, canonicalJoin, serverFamilySql, notExcludedRootSql, EXCLUDED_FAMILIES_SQL } from './canonicalIdentity.js';
 import { bayesianScore } from './reviewScoring.js';
+import { isOnlineNow, recentSampleSql } from './onlineNow.js';
 
 // ─── Servers ─────────────────────────────────────────────────────────────────
 
@@ -230,7 +231,7 @@ export async function getAllServerElements(hoursBack: number = 36, groupId?: num
             groupId:     row.groupId,
             host:        row.host,
             port:        row.port,
-            online:      row.online ?? false,
+            online:      isOnlineNow(row.online, row.timestamp),
             lastSeen:    row.last_seen,
             lastUpdated: row.lastUpdated ? new Date(row.lastUpdated).getTime() : Date.now(),
             countryCode: row.country_code ?? null,
@@ -304,7 +305,7 @@ export async function getServer(serverId: number): Promise<(ServerElement & Serv
         name:        result.detail_name,
         host:        result.detail_host,
         port:        result.detail_port,
-        online:      result.detail_online ?? false,
+        online:      isOnlineNow(result.detail_online, result.detail_timestamp),
         lastUpdated: result.detail_last_updated?.getTime() ?? Date.now(),
         groupId:     result.server_group_id,
         playerPeaks: {
@@ -448,8 +449,8 @@ export async function getNetworkDetails(groupId: number): Promise<NetworkDetails
         latest_stats AS (
             -- Collapse to one row per FAMILY with MAX, never SUM: during an
             -- address migration both the old and new address can answer for
-            -- a while, and summing would double-count one real server. The
-            -- hour bound keeps long-dead servers from counting as active.
+            -- a while, and summing would double-count one real server. Old
+            -- samples are left out, so a server nobody polls is not active.
             --
             -- online (any alias answering) drives "servers online"; the
             -- realistic-count bound is the same one the server list applies,
@@ -463,7 +464,7 @@ export async function getNetworkDetails(groupId: number): Promise<NetworkDetails
                    BOOL_OR(cur.online) AS online
             FROM group_servers gs
             JOIN server_current cur ON cur.server_id = gs.server_id
-            WHERE cur.timestamp > NOW() - INTERVAL '1 hour'
+            WHERE ${recentSampleSql('cur')}
               AND cur.players >= 0 AND cur.players < :maxRealisticPlayerCount
             GROUP BY gs.canonical_id
         ),
@@ -481,7 +482,7 @@ export async function getNetworkDetails(groupId: number): Promise<NetworkDetails
                 JOIN servers root ON root.id = sc.canonical_id
                 WHERE ${notExcludedRootSql()}
                   AND cur.online
-                  AND cur.timestamp > NOW() - INTERVAL '1 hour'
+                  AND ${recentSampleSql('cur')}
                   AND cur.players >= 0 AND cur.players < :maxRealisticPlayerCount
                 GROUP BY sc.canonical_id
             ) fam

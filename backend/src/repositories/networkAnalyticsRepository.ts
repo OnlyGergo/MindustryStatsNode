@@ -16,6 +16,7 @@ import type {
 } from '../../../common/models/networkAnalytics.js';
 import { MAX_REALISTIC_PLAYERCOUNT } from '../const.js';
 import { liveMemberSql, notExcludedRootSql } from './canonicalIdentity.js';
+import { recentSampleSql } from './onlineNow.js';
 
 const GROUP_SERVERS_CTE = `
         group_servers AS (
@@ -80,7 +81,7 @@ export async function getNetworkBreakdown(groupId: number): Promise<NetworkBreak
                 FROM group_servers gs
                 JOIN server_current cur ON cur.server_id = gs.server_id
                 WHERE cur.online
-                  AND cur.timestamp > NOW() - INTERVAL '1 hour'
+                  AND ${recentSampleSql('cur')}
                   AND cur.players >= 0 AND cur.players < :maxRealisticPlayerCount
                 ORDER BY gs.canonical_id, cur.timestamp DESC
             )
@@ -121,7 +122,7 @@ export async function getNetworkBreakdown(groupId: number): Promise<NetworkBreak
                        gs.canonical_id, cur.version, cur.version_type
                 FROM group_servers gs
                 JOIN server_current cur ON cur.server_id = gs.server_id
-                WHERE cur.online AND cur.timestamp > NOW() - INTERVAL '1 hour'
+                WHERE cur.online AND ${recentSampleSql('cur')}
                 ORDER BY gs.canonical_id, cur.timestamp DESC
             )
             SELECT version, version_type AS "versionType", COUNT(DISTINCT canonical_id) AS servers
