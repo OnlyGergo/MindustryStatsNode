@@ -1,6 +1,7 @@
 import React from "react";
 import { useRouter } from "@tanstack/react-router";
 import ServerHistoryChart from "./ServerHistoryChart.tsx";
+import ServerMapStats from "./ServerMapStats.tsx";
 import MapHistoryTable from "./table/MapHistoryTable.tsx";
 import MotdHistoryTable from "./table/MotdHistoryTable.tsx";
 import ReviewSummary from "./ReviewSummary.tsx";
@@ -178,6 +179,8 @@ const ServerDetail: React.FC<{
             onPageChange={reviews.setPage}
           />
         </Panel>
+
+        <ServerMapStats serverId={serverDataElement.id} />
 
         <div className="panel-row">
           <Panel title="Map history" size="md">

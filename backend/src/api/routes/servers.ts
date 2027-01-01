@@ -2,6 +2,7 @@ import { Elysia, status } from 'elysia';
 import { createLogger } from '../../logger.js';
 import * as serverRepository from '../../repositories/serverRepository.js';
 import { getMapHistory, getMotdHistory } from '../../repositories/serverRepository.js';
+import { getServerMaps } from '../../repositories/serverMapsRepository.js';
 import { getAggregatedHistory } from '../../repositories/StatsRepository.js';
 import { ApiPacker } from '../../../../common/Packer.js';
 import { IdParam, StrictHistoryQuery, StrictNoQuery, StrictPaginationQuery } from '../lib/schemas.js';
@@ -75,6 +76,16 @@ export const serverRoutes = new Elysia({ prefix: '/api' })
     ...withCache({
       ttlMs: 300_000, // 5 minutes TTL
       getKey: ({ path, params, query }) => `${path}:${params.id}:${paginationKey(parsePagination(query, 20, 100))}`,
+    }),
+  })
+
+  // Precomputed hourly with the map report.
+  .get('/servers/:id/maps', ({ params }) => getServerMaps(params.id), {
+    params: IdParam,
+    query: StrictNoQuery,
+    ...withCache({
+      ttlMs: 600_000,
+      getKey: ({ path, params }) => `${path}:${params.id}`,
     }),
   })
 

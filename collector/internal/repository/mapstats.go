@@ -498,8 +498,62 @@ const buildMapRetentionSQL = `
 	GROUP BY r.canonical_map_id, r.game_mode, r.first_day
 `
 
-// BuildMapReport is step 4: it replaces map_stats, map_overview and
-// map_retention in one transaction, so readers keep the old report until the new one is complete.
+// serverWindow is what the server pages' map statistics cover.
+const serverWindow = `date_trunc('hour', now()) - interval '30 days'`
+
+// What each server family ran per hour, folded as in map_usage_1h: registry
+// rows add up per address, then the highest address wins. Unlike that view it
+// keeps the hours nobody was on, and it leaves out placeholder maps.
+const serverMapHoursSQL = `
+	CREATE TEMP TABLE server_map_hours ON COMMIT DROP AS
+	WITH per_server AS (
+	  SELECT m.bucket, m.server_id, mc.canonical_map_id,
+	         sum(m.sum_players) AS sum_players, sum(m.online_samples) AS online_samples
+	  FROM server_stats_1h_by_map m
+	  JOIN map_canonical mc ON mc.map_id = m.map_registry_id
+	  WHERE m.bucket >= ` + serverWindow + ` AND NOT mc.is_junk
+	  GROUP BY m.bucket, m.server_id, mc.canonical_map_id
+	)
+	SELECT sc.canonical_id AS family_id, p.canonical_map_id, p.bucket,
+	       max(p.sum_players) * 300 / 3600.0 AS player_hours,
+	       max(p.online_samples) * 300 / 3600.0 AS online_hours
+	FROM per_server p
+	JOIN server_canonical sc ON sc.server_id = p.server_id
+	WHERE NOT EXISTS (SELECT 1 FROM aggregate_excluded_families x WHERE x.canonical_id = sc.canonical_id)
+	GROUP BY sc.canonical_id, p.canonical_map_id, p.bucket
+	HAVING max(p.online_samples) > 0
+`
+
+// A map comes back when a different one ran in between, so a restart on the
+// same map is not a return.
+const buildServerRotationSQL = `
+	WITH per_map AS (
+	  SELECT family_id, canonical_map_id, sum(player_hours) AS player_hours
+	  FROM server_map_hours GROUP BY family_id, canonical_map_id
+	), maps AS (
+	  SELECT family_id, count(*) AS maps, max(player_hours) / NULLIF(sum(player_hours), 0) AS top_share
+	  FROM per_map GROUP BY family_id
+	), runs AS (
+	  SELECT s.family_id, s.canonical_map_id, s.started,
+	         LAG(s.canonical_map_id) OVER (PARTITION BY s.family_id ORDER BY s.started, s.first_history_id) AS map_before,
+	         LAG(s.ended) OVER (PARTITION BY s.family_id, s.canonical_map_id ORDER BY s.started, s.first_history_id) AS left_at
+	  FROM sessions s
+	  JOIN map_canonical mc ON mc.map_id = s.canonical_map_id
+	  WHERE s.ended >= ` + serverWindow + ` AND NOT mc.is_junk
+	), returns AS (
+	  SELECT family_id, count(*) AS returns,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM started - left_at) / 60) AS return_minutes
+	  FROM runs
+	  WHERE left_at <= started AND map_before <> canonical_map_id
+	  GROUP BY family_id
+	)
+	INSERT INTO server_rotation (family_id, maps, top_share, return_minutes, returns, computed_at)
+	SELECT m.family_id, m.maps, m.top_share, r.return_minutes, COALESCE(r.returns, 0), now()
+	FROM maps m LEFT JOIN returns r USING (family_id)
+`
+
+// BuildMapReport is step 4: it replaces every table the pages read in one
+// transaction, so readers keep the old report until the new one is complete.
 // Maps with fewer than minPlays history rows are left out.
 func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, error) {
 	const op = "BuildMapReport"
@@ -517,6 +571,9 @@ func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, e
 			buildMapOverviewSQL,
 			`DELETE FROM map_retention`,
 			buildMapRetentionSQL,
+			serverMapHoursSQL,
+			`DELETE FROM server_rotation`,
+			buildServerRotationSQL,
 		} {
 			tag, err := r.exec(ctx, q, op, sql)
 			if err != nil {

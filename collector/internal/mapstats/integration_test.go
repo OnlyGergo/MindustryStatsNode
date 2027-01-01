@@ -464,3 +464,36 @@ func TestMapsThatStuck(t *testing.T) {
 	sc.check("not the map from the first 7 days of data, nor the one seen for 29 days", `
 		SELECT array_agg(canonical_map_id ORDER BY canonical_map_id) = '{2,3,4}' FROM map_retention`)
 }
+
+func TestServerRotation(t *testing.T) {
+	sc := newScenario(t, 4)
+	t0 := sc.now.Add(-50 * time.Hour).Truncate(time.Hour)
+	next := func(mapID int, length time.Duration, n int) {
+		sc.run(1, mapID, t0, t0.Add(length), players(n))
+		t0 = t0.Add(length)
+	}
+	next(mapA, time.Hour, 6)
+	next(mapB, 2*time.Hour, 1)
+	next(mapA, time.Hour, 6) // back after 2 h
+	next(mapUnknown, 5*time.Minute, 0)
+	next(mapA, time.Hour, 6) // a restart, not a return
+	next(mapC, 3*time.Hour, 0)
+	next(mapB, time.Hour, 1) // back after 5 h 05
+	next(mapA, time.Hour, 6) // back after 4 h
+	sc.run(2, mapD, sc.now.Add(-9*time.Hour), time.Time{}, players(0))
+	// Server 3 is another address of server 1, seeing the same first match.
+	from := sc.now.Add(-50 * time.Hour).Truncate(time.Hour)
+	sc.run(3, mapA, from, from.Add(time.Hour), players(6))
+	sc.run(4, mapA, from, from.Add(time.Hour), players(6))
+	sc.exec(`SELECT merge_server_families(3, 1)`)
+	sc.exec(`INSERT INTO aggregate_excluded_families (canonical_id) VALUES (4)`)
+	sc.build()
+
+	sc.check("three maps, one of them empty, no placeholder", `SELECT maps = 3 FROM server_rotation WHERE family_id = 1`)
+	sc.check("24 of 27 player-hours on A, the second address not added", `
+		SELECT top_share BETWEEN 0.888 AND 0.89 FROM server_rotation WHERE family_id = 1`)
+	sc.check("median of 2 h, 4 h and 5 h 05", `
+		SELECT returns = 3 AND return_minutes BETWEEN 239 AND 241 FROM server_rotation WHERE family_id = 1`)
+	sc.check("one map, never played", `SELECT maps = 1 AND top_share IS NULL AND returns = 0 FROM server_rotation WHERE family_id = 2`)
+	sc.check("no row for the merged-away address or the hub", `SELECT count(*) = 2 FROM server_rotation`)
+}

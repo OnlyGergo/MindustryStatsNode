@@ -210,3 +210,22 @@ export interface MapDetails {
     hosts: MapHost[];
     hostCount: number;
 }
+
+/** Times a map has to come back before the median wait for it is shown. */
+export const MIN_ROTATION_RETURNS = 5;
+
+/** How varied a server's maps are, over the last 30 days. */
+export interface ServerRotation {
+    /** Distinct maps it ran, whether or not anyone joined. */
+    maps: number;
+    /** Share (0-1) of its player-hours on its top map; null when nobody played. */
+    topShare: number | null;
+    /** Median time until a map returns after another one; null under MIN_ROTATION_RETURNS. */
+    returnMinutes: number | null;
+}
+
+/** The server page's map statistics. */
+export interface ServerMaps {
+    /** null when there is nothing for this server: new, offline for 30 days, or a hub. */
+    rotation: ServerRotation | null;
+}
