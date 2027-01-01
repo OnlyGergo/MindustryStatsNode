@@ -38,7 +38,7 @@ const iso = (t: number): string => new Date(t).toISOString();
 const LIST_COLUMNS = `s.canonical_map_id AS id, r.map_name AS name, s.game_mode, s.player_hours, s.prev_player_hours,
                s.peak, s.servers, s.first_seen, s.computed_at`;
 
-function toKept(r: any): KeptPlayers {
+export function toKept(r: any): KeptPlayers {
     const changes = Number(r?.kept_changes ?? 0);
     return { changes, change: changes >= MIN_KEPT_CHANGES ? Number(r.kept_ratio) - 1 : null };
 }

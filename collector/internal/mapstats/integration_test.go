@@ -7,6 +7,7 @@ package mapstats
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -496,4 +497,95 @@ func TestServerRotation(t *testing.T) {
 		SELECT returns = 3 AND return_minutes BETWEEN 239 AND 241 FROM server_rotation WHERE family_id = 1`)
 	sc.check("one map, never played", `SELECT maps = 1 AND top_share IS NULL AND returns = 0 FROM server_rotation WHERE family_id = 2`)
 	sc.check("no row for the merged-away address or the hub", `SELECT count(*) = 2 FROM server_rotation`)
+}
+
+func TestServerMapStats(t *testing.T) {
+	sc := newScenario(t, 6)
+	const days = 16
+	day0 := sc.now.Truncate(24*time.Hour).AddDate(0, 0, -days-1)
+
+	// Server 1 rotates three maps hourly, shifted each day, so each of them gets
+	// every hour of the day. Evenings are five times as busy as mornings. Server
+	// 6 is another address of it that saw every match too.
+	for d := range days {
+		for h := range 24 {
+			base := 2
+			if h >= 12 {
+				base = 10
+			}
+			from := day0.AddDate(0, 0, d).Add(time.Duration(h) * time.Hour)
+			mapID, at := mapA, players(base)
+			switch (d + h) % 3 {
+			case 1: // everyone leaves after ten minutes
+				mapID, at = mapB, func(t time.Time) sample {
+					if t.Sub(from) >= 10*time.Minute {
+						return sample{}
+					}
+					return sample{players: base}
+				}
+			case 2: // and comes back for this one
+				mapID, at = mapC, players(2*base)
+			}
+			if h == 3 && d%2 == 0 { // only ever on at a quiet hour, and as busy as that hour's map A
+				mapID, at = mapD, players(base)
+			}
+			for _, server := range []int{1, 6} {
+				sc.run(server, mapID, from, from.Add(time.Hour), at)
+			}
+		}
+	}
+
+	// Server 2: too little to compare. Each row's twin runs at the same hours.
+	for d := range days {
+		at := func(h int) time.Time { return day0.AddDate(0, 0, d).Add(time.Duration(h) * time.Hour) }
+		sc.run(2, mapA, at(0), at(12), players(3))
+		switch {
+		case d < 2: // 20 hours on two days
+			sc.run(2, mapB, at(12), at(22), players(3))
+		case d < 6: // four hours on four days
+			sc.run(2, mapC, at(12), at(13), players(3))
+			sc.run(2, mapUnknown, at(13), at(14), players(3))
+		default:
+			sc.run(2, mapSandbox, at(12), at(22), players(3))
+		}
+		// Server 3: two maps that never share an hour of the day.
+		sc.run(3, mapA, at(0), at(12), players(3))
+		sc.run(3, mapB, at(12), at(24), players(3))
+		// Server 4: one map, and server 5 is left out of totals.
+		sc.run(4, mapE, at(0), at(24), players(3))
+		sc.run(5, mapE, at(0), at(24), players(3))
+	}
+	sc.run(4, mapE, sc.now.Add(-2*time.Hour), time.Time{}, players(3))
+	sc.exec(`SELECT merge_server_families(6, 1)`)
+	sc.exec(`INSERT INTO aggregate_excluded_families (canonical_id) VALUES (5)`)
+	sc.build()
+
+	row := func(family, mapID int, cond string) string {
+		return fmt.Sprintf(`SELECT %s FROM server_map_stats WHERE family_id = %d AND canonical_map_id = %d`, cond, family, mapID)
+	}
+	sc.check("the map that empties the server is below usual", row(1, mapB, `vs_usual < 0.3`))
+	sc.check("the map that fills it is above usual", row(1, mapC, `vs_usual > 2`))
+	sc.check("a map at quiet hours is not blamed for the hour", row(1, mapD, `vs_usual BETWEEN 0.75 AND 1.25`))
+	sc.check("empty hours count as online", row(1, mapB, `online_hours BETWEEN 120 AND 128`))
+	sc.check("the second address is not added", `
+		SELECT sum(online_hours) BETWEEN 383 AND 385 AND count(*) = 4 FROM server_map_stats WHERE family_id = 1`)
+	sc.check("no row for the merged-away address or the hub", `
+		SELECT count(*) = 0 FROM server_map_stats WHERE family_id IN (5, 6)`)
+	sc.check("times played, match length and players kept", row(1, mapA, `
+		sessions BETWEEN 120 AND 128 AND median_minutes = 60 AND kept_changes >= 100 AND kept_ratio IS NOT NULL`))
+
+	sc.check("two days are too few", row(2, mapB, `online_hours = 20 AND vs_usual IS NULL`))
+	sc.check("four hours are too few", row(2, mapC, `online_hours = 4 AND vs_usual IS NULL`))
+	sc.check("sandbox is compared but has no match length", row(2, mapSandbox, `
+		sessions = 10 AND median_minutes IS NULL`))
+	sc.check("no row for a placeholder map", `
+		SELECT count(*) = 0 FROM server_map_stats WHERE canonical_map_id = 7`)
+	sc.check("no other map at those times", `
+		SELECT count(*) = 2 AND count(vs_usual) = 0 FROM server_map_stats WHERE family_id = 3`)
+	sc.check("one map, its running match counted", `
+		SELECT count(*) = 1 AND count(vs_usual) = 0 AND min(sessions) = 2 FROM server_map_stats WHERE family_id = 4`)
+
+	sc.cycle(100000) // now no map has enough history rows for a page
+	sc.check("rare maps stay in the table", `
+		SELECT (SELECT count(*) FROM map_stats) = 0 AND count(*) > 0 FROM server_map_stats`)
 }

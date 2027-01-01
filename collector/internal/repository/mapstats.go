@@ -431,7 +431,6 @@ const buildMapStatsSQL = `
 	       CASE WHEN ` + hasWaves + ` THEN s.median_wave END,
 	       CASE WHEN ` + hasWaves + ` THEN s.wave_runs ELSE 0 END,
 	       CASE WHEN ` + hasWaves + ` THEN s.best_wave END,
-	      
 	       r.first_seen, l.last_played, live.live_since, now()
 	FROM reported r
 	CROSS JOIN windows w
@@ -552,6 +551,64 @@ const buildServerRotationSQL = `
 	FROM maps m LEFT JOIN returns r USING (family_id)
 `
 
+// "Against usual" settings. The ratio is (actual + smoothing) / (expected +
+// smoothing) player-hours, which keeps small samples close to 1.
+const (
+	usualSmoothingHours = `5`
+	usualMinOnlineHours = `5`
+	usualMinDays        = `3`
+)
+
+// What a server usually gets is its mean players per UTC hour of day, weekdays
+// and weekends apart, over its OTHER maps only. A map is compared only over the
+// hours some other map also ran in, on both sides of the ratio, and needs
+// enough of those to say anything.
+const buildServerMapStatsSQL = `
+	WITH slots AS (
+	  SELECT family_id, canonical_map_id,
+	         EXTRACT(HOUR FROM bucket AT TIME ZONE 'UTC') AS hour,
+	         EXTRACT(ISODOW FROM bucket AT TIME ZONE 'UTC') >= 6 AS weekend,
+	         sum(player_hours) AS ph, sum(online_hours) AS oh
+	  FROM server_map_hours GROUP BY 1, 2, 3, 4
+	), others AS (
+	  SELECT s.family_id, s.canonical_map_id, s.ph, s.oh,
+	         sum(s.ph) OVER w - s.ph AS other_ph, sum(s.oh) OVER w - s.oh AS other_oh
+	  FROM slots s
+	  WINDOW w AS (PARTITION BY s.family_id, s.hour, s.weekend)
+	), usual AS (
+	  SELECT family_id, canonical_map_id, sum(oh) AS compared_hours,
+	         (sum(ph) + ` + usualSmoothingHours + `) / (sum(oh * other_ph / other_oh) + ` + usualSmoothingHours + `) AS ratio
+	  FROM others WHERE other_oh > 0
+	  GROUP BY family_id, canonical_map_id
+	), ran AS (
+	  SELECT family_id, canonical_map_id, sum(player_hours) AS player_hours, sum(online_hours) AS online_hours,
+	         count(DISTINCT (bucket AT TIME ZONE 'UTC')::date) AS days
+	  FROM server_map_hours GROUP BY family_id, canonical_map_id
+	), plays AS (
+	  SELECT family_id, canonical_map_id, count(*) AS sessions,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY online_minutes) AS median_minutes,
+	         percentile_cont(0.5) WITHIN GROUP (ORDER BY kept_ratio) AS kept_ratio,
+	         count(kept_ratio) AS kept_changes
+	  FROM (
+	    SELECT family_id, canonical_map_id, online_minutes, kept_ratio
+	    FROM sessions WHERE peak >= 2 AND ended >= ` + serverWindow + `
+	    UNION ALL
+	    SELECT family_id, canonical_map_id, NULL, NULL FROM unstored_runs WHERE counted AND peak >= 2
+	  ) x
+	  GROUP BY family_id, canonical_map_id
+	)
+	INSERT INTO server_map_stats (family_id, canonical_map_id, player_hours, online_hours, vs_usual,
+	                              sessions, median_minutes, kept_ratio, kept_changes, computed_at)
+	SELECT r.family_id, r.canonical_map_id, r.player_hours, r.online_hours,
+	       CASE WHEN r.days >= ` + usualMinDays + ` AND u.compared_hours >= ` + usualMinOnlineHours + ` THEN u.ratio END,
+	       COALESCE(p.sessions, 0), CASE WHEN m.game_mode <> 1 THEN p.median_minutes END,
+	       p.kept_ratio, COALESCE(p.kept_changes, 0), now()
+	FROM ran r
+	JOIN server_maps_registry m ON m.id = r.canonical_map_id
+	LEFT JOIN usual u USING (family_id, canonical_map_id)
+	LEFT JOIN plays p USING (family_id, canonical_map_id)
+`
+
 // BuildMapReport is step 4: it replaces every table the pages read in one
 // transaction, so readers keep the old report until the new one is complete.
 // Maps with fewer than minPlays history rows are left out.
@@ -574,6 +631,8 @@ func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, e
 			serverMapHoursSQL,
 			`DELETE FROM server_rotation`,
 			buildServerRotationSQL,
+			`DELETE FROM server_map_stats`,
+			buildServerMapStatsSQL,
 		} {
 			tag, err := r.exec(ctx, q, op, sql)
 			if err != nil {

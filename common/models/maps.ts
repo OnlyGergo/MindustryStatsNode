@@ -228,4 +228,24 @@ export interface ServerRotation {
 export interface ServerMaps {
     /** null when there is nothing for this server: new, offline for 30 days, or a hub. */
     rotation: ServerRotation | null;
+    /** Every map it ran, most player-hours first. */
+    maps: ServerMapRow[];
+}
+
+/** One map on one server, over the last 30 days. */
+export interface ServerMapRow {
+    id: number;
+    name: string;
+    gameMode: number;
+    /** Whether /maps/:id exists for it. */
+    linked: boolean;
+    playerHours: number;
+    /** Mean players while it ran, empty time included. */
+    avgPlayers: number;
+    /** Player-hours against what the server's other maps get at those times: 0.4 is +40%. null = can't tell. */
+    vsUsual: number | null;
+    sessions: number;
+    /** null for Sandbox, or before a match finished. */
+    medianMinutes: number | null;
+    kept: KeptPlayers;
 }
