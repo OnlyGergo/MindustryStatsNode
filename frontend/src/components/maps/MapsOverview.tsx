@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { hasPreviousWindow, MIN_TREND_HOURS } from "../../../../common/models/maps.ts";
+import { hasPreviousWindow, mapMovement, MIN_TREND_HOURS } from "../../../../common/models/maps.ts";
 import type { MapListItem, MapOverview, RankedMap } from "../../../../common/models/maps.ts";
 import { getVanillaModeName } from "../../../../common/Gamemode.ts";
 import type { MapsSearch } from "../../routes/-mapsSearch.ts";
@@ -126,8 +126,7 @@ const MapsOverview: React.FC<{ overview: MapOverview }> = ({ overview: o }) => {
                 rowKey={(m) => m.id}
                 columns={topColumns(o.top[0]!.playerHours)}
                 rank={(m) => m.rank}
-                // A map that is back after an idle period has no previous rank, but isn't new.
-                movement={trends ? (m) => ({ rank: m.rank, prevRank: m.prevRank ?? (m.isNew ? null : m.rank) }) : undefined}
+                movement={trends ? mapMovement : undefined}
               />
             )}
           </Panel>

@@ -35,15 +35,15 @@ export function nextSlot(now: Date): Date {
 
 export interface LeaderboardDeps {
     now: () => Date;
-    build: (start: Date, end: Date, noiseFloor: number) => Promise<LeaderboardSections>;
+    build: (start: Date, end: Date, noiseFloor: number, window: LeaderboardWindow) => Promise<LeaderboardSections>;
     /** Defaults to the app logger; tests pass a no-op. */
     log?: (level: 'info' | 'error', msg: string, err?: unknown) => void;
 }
 
 const defaultDeps: LeaderboardDeps = {
     now: () => new Date(),
-    build: async (start, end, floor) =>
-        (await import('../repositories/leaderboardRepository.js')).getLeaderboardSections(start, end, floor),
+    build: async (start, end, floor, window) =>
+        (await import('../repositories/leaderboardRepository.js')).getLeaderboardSections(start, end, floor, window),
 };
 
 let current: LeaderboardReport | null = null;
@@ -67,7 +67,7 @@ export function rebuildLeaderboard(deps: LeaderboardDeps = defaultDeps): Promise
             const windows = {} as Record<LeaderboardWindow, LeaderboardSections>;
             for (const w of LEADERBOARD_WINDOWS) {
                 const start = new Date(end.getTime() - WINDOW_HOURS[w] * HOUR_MS);
-                windows[w] = await deps.build(start, end, NOISE_FLOOR_PH[w]);
+                windows[w] = await deps.build(start, end, NOISE_FLOOR_PH[w], w);
             }
             const report: LeaderboardReport = {
                 generatedAt: end.getTime(),

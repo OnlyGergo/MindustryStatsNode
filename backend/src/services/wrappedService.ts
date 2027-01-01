@@ -167,7 +167,7 @@ async function buildWrapped(range: WrappedRange, dataStart: Date): Promise<Wrapp
         hasClimbers ? lb.getMovers(climberFamilies ?? families, 50, 'up') : Promise.resolve([]),
     ]);
 
-    const { topMaps } = lb.buildMapSections(maps, 200);
+    const topMaps = lb.buildTopMaps(maps);
     const modes = lb.buildModeShares(maps);
 
     return {

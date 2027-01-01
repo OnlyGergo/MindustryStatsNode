@@ -4,10 +4,11 @@ import { LEADERBOARD_WINDOWS } from "../../../../common/models/leaderboard.ts";
 import type {
   LeaderboardReport,
   LeaderboardWindow,
-  MapRow,
   MoverRow,
 } from "../../../../common/models/leaderboard.ts";
-import { MindustryText } from "../MindustryText.tsx";
+import { mapMovement, type RankedMap } from "../../../../common/models/maps.ts";
+import { getVanillaModeName } from "../../../../common/Gamemode.ts";
+import { MapLink } from "../maps/MapLink.tsx";
 import { formatRelativeTime } from "../../util/general.ts";
 import HeadlineCards from "./HeadlineCards.tsx";
 import { Delta, RankTable, Section, ServerName } from "./RankTable.tsx";
@@ -50,21 +51,17 @@ const moverColumns: Column<MoverRow>[] = [
   { header: "Change", cell: (r) => <Delta delta={r.delta} pct={r.deltaPct} />, align: "right" },
 ];
 
-const MapName: React.FC<{ row: MapRow }> = ({ row }) => (
+const MapName: React.FC<{ map: RankedMap }> = ({ map }) => (
   // min-w: a narrow column scrolls the table rather than crushing the name a letter per line;
   // the mode tag wraps under the name when there's no room beside it.
   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-[9rem]">
-    <span className="block truncate max-w-[14rem]"><MindustryText text={row.mapName} /></span>
-    {row.mode && (
-      <span className="tag text-[10px] uppercase shrink-0">
-        {row.mode}
-      </span>
-    )}
+    <MapLink id={map.id} name={map.name} className="block truncate max-w-[14rem]" />
+    <span className="tag text-[10px] uppercase shrink-0">{getVanillaModeName(map.gameMode)}</span>
   </div>
 );
 
-const mapColumns: Column<MapRow>[] = [
-  { header: "Map", cell: (r) => <MapName row={r} /> },
+const mapColumns: Column<RankedMap>[] = [
+  { header: "Map", cell: (r) => <MapName map={r} /> },
   { header: "Servers", cell: (r) => formatInt(r.servers), align: "right", minor: true },
   { header: "Player-hours", cell: (r) => formatHours(r.playerHours), align: "right" },
 ];
@@ -116,17 +113,17 @@ const LeaderboardPage: React.FC<{ report: LeaderboardReport; window: Leaderboard
             <Section title="Top maps" description="Most-played maps by player-hours." empty={!s.topMaps.length}>
               <RankTable
                 rows={s.topMaps}
-                rowKey={(r) => `${r.mapName}|${r.mode ?? ""}`}
+                rowKey={(r) => r.id}
                 rank={(r) => r.rank}
-                movement={(r) => r}
+                movement={mapMovement}
                 columns={mapColumns}
               />
             </Section>
             <Section title="Rising maps" description={`Maps climbing fastest vs the ${PREVIOUS[w]}.`} empty={!s.risingMaps.length}>
               <RankTable
                 rows={s.risingMaps}
-                rowKey={(r) => `${r.mapName}|${r.mode ?? ""}`}
-                movement={(r) => r}
+                rowKey={(r) => r.id}
+                movement={mapMovement}
                 columns={mapColumns}
               />
             </Section>

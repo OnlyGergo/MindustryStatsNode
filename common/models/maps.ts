@@ -40,6 +40,10 @@ export interface RankedMap extends MapListItem {
     prevRank: number | null;
 }
 
+/** Rank movement to show: a map that is back after an idle period has no previous rank, but isn't new. */
+export const mapMovement = (m: RankedMap): { rank: number; prevRank: number | null } =>
+    ({ rank: m.rank, prevRank: m.isNew ? null : m.prevRank ?? m.rank });
+
 export interface MapOverview {
     window: MapWindow;
     /** null = every mode. */

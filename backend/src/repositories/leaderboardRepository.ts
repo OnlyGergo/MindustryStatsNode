@@ -19,6 +19,7 @@ import type {
     CountryRow,
     Headline,
     LeaderboardSections,
+    LeaderboardWindow,
     MapRow,
     ModeShareRow,
     MoverRow,
@@ -31,6 +32,7 @@ import type {
     WaveRow,
 } from '../../../common/models/leaderboard.js';
 import { EXCLUDED_FAMILIES_SQL, liveMemberSql, aggregateExcludeSql } from './canonicalIdentity.js';
+import { getLeaderboardMaps } from './mapStatsRepository.js';
 import { rawHourMapCte } from './playerHoursSql.js';
 import { pickMovers, rankTop, round1, shareOf } from './leaderboardMath.js';
 
@@ -426,29 +428,21 @@ export async function getMapAggregates(start: Date, end: Date, opts: WindowOptio
 
 const mapKey = (m: { mapName: string; mode: string | null }) => `${m.mode ?? ''}\u0000${m.mapName}`;
 
-export function buildMapSections(maps: MapAgg[], floor: number): { topMaps: MapRow[]; risingMaps: MapRow[] } {
+/** Wrapped's top maps: a calendar year, which the precomputed map windows don't cover. */
+export function buildTopMaps(maps: MapAgg[]): MapRow[] {
     const byKey = new Map(maps.map((m) => [mapKey(m), m]));
-    const scored = maps.map((m) => ({ key: mapKey(m), cur: m.cur, prev: m.prev }));
-    const toRow = (key: string, rank: number, prevRank: number | null): MapRow => {
-        const m = byKey.get(key)!;
+    return rankTop(maps.map((m) => ({ key: mapKey(m), cur: m.cur, prev: m.prev })), TOP_MAPS).map((r) => {
+        const m = byKey.get(r.key)!;
         return {
             mapName: m.mapName,
             mode: m.mode,
             servers: m.servers,
             playerHours: round1(m.cur),
             prevPlayerHours: round1(m.prev),
-            rank,
-            prevRank,
+            rank: r.rank,
+            prevRank: r.prevRank,
         };
-    };
-    const topMaps = rankTop(scored, TOP_MAPS).map((r) => toRow(r.key, r.rank, r.prevRank));
-    // Rising maps keep their overall rank so the UI can show the same arrows.
-    const fullRank = new Map(rankTop(scored, scored.length).map((r) => [r.key, r]));
-    const risingMaps = pickMovers(scored, floor, TOP_SMALL, 'up').map((r) => {
-        const ranked = fullRank.get(r.key);
-        return toRow(r.key, ranked?.rank ?? 0, ranked?.prevRank ?? null);
     });
-    return { topMaps, risingMaps };
 }
 
 /** The `TOP_SMALL` busiest gamemodes; shares stay relative to ALL player-hours, so they need not sum to 1. */
@@ -550,19 +544,24 @@ export function buildHeadline(
     };
 }
 
-/** Every section for one window. `noiseFloor` is the player-hour floor for movers/rising/reliable. */
+/**
+ * Every section for one window. `noiseFloor` is the player-hour floor for
+ * movers/rising/reliable. The map tables come from the /maps report, so the
+ * two pages rank the same maps; `maps` only feeds the headline and mode shares.
+ */
 export async function getLeaderboardSections(
     start: Date,
     end: Date,
     noiseFloor: number,
+    window: LeaderboardWindow,
 ): Promise<LeaderboardSections> {
-    const [families, maps, peak, records] = await Promise.all([
+    const [families, maps, peak, records, { topMaps, risingMaps }] = await Promise.all([
         getFamilyHours(start, end),
         getMapAggregates(start, end),
         getPeakHour(start, end),
         getRecords(start, end),
+        getLeaderboardMaps(window, noiseFloor, TOP_MAPS, TOP_SMALL),
     ]);
-    const { topMaps, risingMaps } = buildMapSections(maps, noiseFloor);
     const [topServers, movers, losers, networks, newcomers, reliable, waves] = await Promise.all([
         getTopServers(families),
         getMovers(families, noiseFloor, 'up'),

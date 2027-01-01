@@ -12,7 +12,7 @@ import { QueryTypes } from 'sequelize';
 import {
     hasPreviousWindow, MAP_HEATMAP_DAYS, MATCH_LENGTH_BOUNDS, MIN_TREND_HOURS,
     type MapDetails, type MapHeatCell, type MapHeatmapDays, type MapHost, type MapList,
-    type MapListItem, type MapOverview, type MapSort, type MapWindow,
+    type MapListItem, type MapOverview, type MapSort, type MapWindow, type RankedMap,
 } from '../../../common/models/maps.js';
 import { liveMemberSql } from './canonicalIdentity.js';
 import { attachServerRefs } from './leaderboardRepository.js';
@@ -49,11 +49,50 @@ function toListItem(r: any, window: MapWindow): MapListItem {
     };
 }
 
+const toRankedMap = (r: any, window: MapWindow): RankedMap =>
+    ({ ...toListItem(r, window), rank: Number(r.rank), prevRank: numOrNull(r.prev_rank) });
+
+/** Maps of a window with their rank in it and in the one before; `where` and `order` see the ranked rows as `s`. */
+const rankedMapsSql = (where: string, order: string, modeFilter = '') => `
+    SELECT ${LIST_COLUMNS}, s.rank, s.prev_rank
+    FROM (
+        SELECT s.*,
+               RANK() OVER (ORDER BY s.player_hours DESC) AS rank,
+               CASE WHEN s.prev_player_hours > 0
+                    THEN RANK() OVER (ORDER BY s.prev_player_hours DESC NULLS LAST) END AS prev_rank
+        FROM map_stats s
+        WHERE s.window_key = :window ${modeFilter}
+    ) s
+    JOIN server_maps_registry r ON r.id = s.canonical_map_id
+    WHERE ${where}
+    ORDER BY ${order}, s.canonical_map_id
+    LIMIT :limit
+`;
+const TOP_WHERE = 's.player_hours > 0';
+const TOP_ORDER = 's.rank';
+
+/**
+ * The leaderboard's map tables, from the same report and ranking as /maps.
+ * `floor` leaves out maps under that many player-hours in both windows.
+ */
+export async function getLeaderboardMaps(
+    window: MapWindow, floor: number, topLimit: number, risingLimit: number,
+): Promise<{ topMaps: RankedMap[]; risingMaps: RankedMap[] }> {
+    const [top, rising] = await Promise.all([
+        select(rankedMapsSql(TOP_WHERE, TOP_ORDER), { window, limit: topLimit }),
+        select(rankedMapsSql(
+            's.player_hours > s.prev_player_hours AND GREATEST(s.player_hours, s.prev_player_hours) >= :floor',
+            's.player_hours - s.prev_player_hours DESC',
+        ), { window, floor, limit: risingLimit }),
+    ]);
+    return { topMaps: top.map((r) => toRankedMap(r, window)), risingMaps: rising.map((r) => toRankedMap(r, window)) };
+}
+
 /** The index page. null until the collector has built its first report. */
 export async function getMapOverview(window: MapWindow, gameMode: number | null): Promise<MapOverview | null> {
     const trends = hasPreviousWindow(window);
     const replacements = {
-        window, mode: gameMode ?? -1, topMaps: TOP_MAPS, trendMaps: TREND_MAPS, minTrendHours: MIN_TREND_HOURS,
+        window, mode: gameMode ?? -1, limit: TOP_MAPS, trendMaps: TREND_MAPS, minTrendHours: MIN_TREND_HOURS,
     };
     const modeFilter = gameMode === null ? '' : 'AND s.game_mode = :mode';
     const trend = (direction: 'ASC' | 'DESC') => trends ? select(`
@@ -73,21 +112,7 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
             SELECT SUM(s.prev_player_hours)::float8 AS prev
             FROM map_stats s WHERE s.window_key = :window ${modeFilter}
         `, replacements),
-        select(`
-            SELECT ${LIST_COLUMNS}, s.rank, s.prev_rank
-            FROM (
-                SELECT s.*,
-                       RANK() OVER (ORDER BY s.player_hours DESC) AS rank,
-                       CASE WHEN s.prev_player_hours > 0
-                            THEN RANK() OVER (ORDER BY s.prev_player_hours DESC NULLS LAST) END AS prev_rank
-                FROM map_stats s
-                WHERE s.window_key = :window ${modeFilter}
-            ) s
-            JOIN server_maps_registry r ON r.id = s.canonical_map_id
-            WHERE s.player_hours > 0
-            ORDER BY s.rank, s.canonical_map_id
-            LIMIT :topMaps
-        `, replacements),
+        select(rankedMapsSql(TOP_WHERE, TOP_ORDER, modeFilter), replacements),
         trend('DESC'),
         trend('ASC'),
     ]);
@@ -110,7 +135,7 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
         medianMinutes: numOrNull(row?.median_minutes),
         shareFresh: numOrNull(row?.share_fresh),
         lengthHist: row ? row.length_hist.map(Number) : new Array(MATCH_LENGTH_BOUNDS.length + 1).fill(0),
-        top: top.map((r) => ({ ...toListItem(r, window), rank: Number(r.rank), prevRank: numOrNull(r.prev_rank) })),
+        top: top.map((r) => toRankedMap(r, window)),
         rising: rising.map((r) => toListItem(r, window)),
         fading: fading.map((r) => toListItem(r, window)),
     };

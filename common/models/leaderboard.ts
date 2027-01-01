@@ -1,3 +1,5 @@
+import type { RankedMap } from './maps.js';
+
 export const LEADERBOARD_WINDOWS = ['24h', '7d', '30d'] as const;
 export type LeaderboardWindow = typeof LEADERBOARD_WINDOWS[number];
 
@@ -31,6 +33,7 @@ export interface MoverRow extends ServerRef {
     deltaPct: number | null;
 }
 
+/** Wrapped's maps, which are not tied to a map page. */
 export interface MapRow {
     mapName: string;
     mode: string | null;
@@ -103,8 +106,8 @@ export interface LeaderboardSections {
     topServers: RankedServer[];
     movers: MoverRow[];
     losers: MoverRow[];
-    topMaps: MapRow[];
-    risingMaps: MapRow[];
+    topMaps: RankedMap[];
+    risingMaps: RankedMap[];
     modes: ModeShareRow[];
     networks: NetworkRow[];
     newcomers: NewcomerRow[];
