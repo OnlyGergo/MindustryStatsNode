@@ -140,7 +140,8 @@ collector rebuild-map-stats   # docker exec <container> collector rebuild-map-st
 
 `collector healthcheck` exits non-zero when the database is unreachable or the
 newest row in `server_current` is older than `HEALTH_MAX_AGE_MS`. The image runs
-it as its `HEALTHCHECK`.
+it as its `HEALTHCHECK`. It only looks at servers assigned to its own role, and a
+secondary with none assigned is healthy.
 
 ## Dry run
 
@@ -161,12 +162,12 @@ against an empty `servers` table.
 go test ./...
 ```
 
-The repository, processor and mapstats packages also carry integration tests that run the real SQL.
+The repository, processor, health and mapstats packages also carry integration tests that run the real SQL.
 They skip unless `COLLECTOR_TEST_DSN` points at a database loaded with
 `schema.sql` and the migrations (TimescaleDB not required). The tests empty its tables,
 so never point it at real data, and run mapstats last:
 
 ```bash
-COLLECTOR_TEST_DSN=postgres://postgres@127.0.0.1:5432/mindustry_test go test -p 1 ./internal/repository/ ./internal/processor/
+COLLECTOR_TEST_DSN=postgres://postgres@127.0.0.1:5432/mindustry_test go test -p 1 ./internal/repository/ ./internal/processor/ ./internal/health/
 COLLECTOR_TEST_DSN=postgres://postgres@127.0.0.1:5432/mindustry_test go test ./internal/mapstats/
 ```

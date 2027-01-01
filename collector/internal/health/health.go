@@ -15,7 +15,9 @@ import (
 // Check passes when samples are reaching the database: it reads the newest
 // row in server_current, which is written in the same transaction as
 // server_stats.  That covers the whole path (polling, queue, insert) without
-// the running collector having to report anything.
+// the running collector having to report anything.  Only servers assigned to
+// this collector's role count, so neither of two collectors hides the other's
+// failure.
 //
 // A dry run writes no rows, so there only the connection is checked.
 func Check(ctx context.Context, cfg config.Config) (string, error) {
@@ -29,13 +31,21 @@ func Check(ctx context.Context, cfg config.Config) (string, error) {
 	// a small skew only shifts it by as much.
 	var age *float64
 	if err := conn.QueryRow(ctx,
-		`SELECT EXTRACT(EPOCH FROM now() - max(timestamp))::float8 FROM server_current`,
+		`SELECT EXTRACT(EPOCH FROM now() - max(c.timestamp))::float8
+		 FROM server_current c
+		 JOIN servers s ON s.id = c.server_id
+		 WHERE s.retired_at IS NULL AND s.datacenter_blocked = $1`,
+		cfg.Secondary,
 	).Scan(&age); err != nil {
 		return "", fmt.Errorf("read newest sample: %w", err)
 	}
 
 	if cfg.DryRun {
 		return "database reachable (dry run, inserts not checked)", nil
+	}
+	if age == nil && cfg.Secondary {
+		// Normal while the primary reaches every server.
+		return "database reachable, no servers are assigned to the secondary", nil
 	}
 	return evaluate(age, cfg.HealthMaxAge)
 }
