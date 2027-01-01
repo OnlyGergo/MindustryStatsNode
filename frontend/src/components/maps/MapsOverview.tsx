@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { hasMatchLength, hasPreviousWindow, mapMovement, MIN_TREND_HOURS, MIN_WAVE_RUNS } from "../../../../common/models/maps.ts";
-import type { MapListItem, MapOverview, MapWaveRow, RankedMap } from "../../../../common/models/maps.ts";
+import { hasMatchLength, hasPreviousWindow, mapMovement, MIN_FIRST_WEEK_HOURS, MIN_TREND_HOURS, MIN_WAVE_RUNS, STUCK_SHARE } from "../../../../common/models/maps.ts";
+import type { MapListItem, MapOverview, MapsThatStuck, MapWaveRow, RankedMap, StuckMap } from "../../../../common/models/maps.ts";
 import { getVanillaModeName } from "../../../../common/Gamemode.ts";
 import type { MapsSearch } from "../../routes/-mapsSearch.ts";
 import { formatRelativeTime } from "../../util/general.ts";
@@ -17,7 +17,7 @@ import { MatchLengths } from "./MatchLengths.tsx";
 import { ModeSelect } from "./ModeSelect.tsx";
 import { WINDOW_LABEL, WINDOW_OPTIONS } from "./windows.ts";
 
-const MapName: React.FC<{ map: MapListItem }> = ({ map }) => (
+const MapName: React.FC<{ map: Pick<MapListItem, "id" | "name" | "gameMode"> }> = ({ map }) => (
   <div className="min-w-[8rem]">
     <MapLink id={map.id} name={map.name} className="block truncate max-w-[18rem]" />
     <span className="block text-[11px] text-dim">{getVanillaModeName(map.gameMode)}</span>
@@ -73,6 +73,34 @@ const Movers: React.FC<{ maps: MapListItem[] }> = ({ maps }) =>
       })}
     </ul>
   );
+
+const stuckColumns: Column<StuckMap>[] = [
+  { header: "Map", cell: (m) => <MapName map={m} /> },
+  { header: "Week 1", align: "right", minor: true, cell: (m) => formatHours(m.weekOneHours) },
+  { header: "Week 4", align: "right", cell: (m) => formatHours(m.weekFourHours) },
+  { header: "Kept", align: "right", cell: (m) => `${formatInt((m.weekFourHours / m.weekOneHours) * 100)}%` },
+];
+
+const StuckMaps: React.FC<{ stuck: MapsThatStuck }> = ({ stuck: { judged, stuck, top } }) => (
+  <Panel title="Maps that stuck" size="md" controls={<span className="text-xs text-dim">all time</span>}>
+    {judged === 0 ? (
+      <p className="text-sm text-dim">Not enough data yet</p>
+    ) : (
+      <>
+        <p className="text-sm mb-2">
+          <b className="font-head text-lg text-acc">{formatInt((stuck / judged) * 100)}%</b>{" "}
+          <span className="text-dim">of new maps stuck ({formatInt(stuck)} of {formatInt(judged)})</span>
+        </p>
+        {top.length > 0 && <RankTable rows={top} rowKey={(m) => m.id} columns={stuckColumns} />}
+      </>
+    )}
+    <p className="text-xs text-dim mt-2">
+      Stuck: days 24–30 after first seen had at least {STUCK_SHARE * 100}% of the player-hours of days 1–7. Maps need{" "}
+      {MIN_FIRST_WEEK_HOURS} player-hours in their first week and 30 days since. Names match exactly, so an update from
+      v1.3 to v1.4 counts as a new map.
+    </p>
+  </Panel>
+);
 
 /** The /maps index: totals, most played, rising and fading, match length. */
 const MapsOverview: React.FC<{ overview: MapOverview }> = ({ overview: o }) => {
@@ -155,16 +183,17 @@ const MapsOverview: React.FC<{ overview: MapOverview }> = ({ overview: o }) => {
           )}
         </div>
 
-        {o.waves.length > 0 && (
-          <div className="panel-row">
+        <div className="panel-row">
+          {o.waves.length > 0 && (
             <Panel title="Highest waves" size="md" controls={<span className="text-xs text-dim">Survival, {WINDOW_LABEL[o.window]}</span>}>
               <RankTable rows={o.waves} rowKey={(m) => m.id} columns={waveColumns} rank={(_, i) => i + 1} />
               <p className="text-xs text-dim mt-2">
                 Best wave includes runs still going; the median needs {MIN_WAVE_RUNS} finished ones
               </p>
             </Panel>
-          </div>
-        )}
+          )}
+          <StuckMaps stuck={o.stuck} />
+        </div>
 
         <p className="text-[11px] text-dim">
           A map is one exact name and game mode. {trends && `Rising and fading leave out maps under ${MIN_TREND_HOURS} player-hours in both periods. `}

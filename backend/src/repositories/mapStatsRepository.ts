@@ -11,8 +11,8 @@ import sequelize from '../config/database.js';
 import { QueryTypes } from 'sequelize';
 import {
     hasPreviousWindow, MAP_HEATMAP_DAYS, MATCH_LENGTH_BOUNDS, MIN_KEPT_CHANGES, MIN_TREND_HOURS,
-    MIN_WAVE_RUNS, SURVIVAL,
-    type KeptPlayers, type MapDetails, type MapHeatCell, type MapHeatmapDays, type MapHost, type MapList,
+    MIN_FIRST_WEEK_HOURS, MIN_WAVE_RUNS, STUCK_SHARE, SURVIVAL,
+    type KeptPlayers, type MapDetails, type MapHeatCell, type MapHeatmapDays, type MapHost, type MapList, type MapsThatStuck,
     type MapListItem, type MapOverview, type MapSort, type MapWaves, type MapWindow, type RankedMap,
 } from '../../../common/models/maps.js';
 import { liveMemberSql } from './canonicalIdentity.js';
@@ -23,6 +23,7 @@ import { fillHistory, historySlots, isNewIn, SLOT_ORIGIN, windowStart } from './
 const TOP_MAPS = 10;
 const TREND_MAPS = 5;
 const WAVE_MAPS = 10;
+const STUCK_MAPS = 10;
 const TOP_HOSTS = 5;
 /** Below this many all-time player-hours a map page is too thin to index. */
 const MIN_INDEXABLE_HOURS = 10;
@@ -100,6 +101,34 @@ export async function getLeaderboardMaps(
     return { topMaps: top.map((r) => toRankedMap(r, window)), risingMaps: rising.map((r) => toRankedMap(r, window)) };
 }
 
+async function getMapsThatStuck(gameMode: number | null): Promise<MapsThatStuck> {
+    const replacements = { mode: gameMode, share: STUCK_SHARE, minHours: MIN_FIRST_WEEK_HOURS, limit: STUCK_MAPS };
+    const judged = `m.week_one_hours >= :minHours ${gameMode === null ? '' : 'AND m.game_mode = :mode'}`;
+    const stayed = 'm.week_four_hours >= m.week_one_hours * :share';
+    const [[counts], top] = await Promise.all([
+        select(`
+            SELECT COUNT(*) AS judged, COUNT(*) FILTER (WHERE ${stayed}) AS stuck
+            FROM map_retention m WHERE ${judged}
+        `, replacements),
+        select(`
+            SELECT m.canonical_map_id AS id, r.map_name AS name, m.game_mode, m.week_one_hours, m.week_four_hours
+            FROM map_retention m
+            JOIN server_maps_registry r ON r.id = m.canonical_map_id
+            WHERE ${judged} AND ${stayed}
+            ORDER BY m.week_four_hours DESC, m.canonical_map_id
+            LIMIT :limit
+        `, replacements),
+    ]);
+    return {
+        judged: Number(counts.judged),
+        stuck: Number(counts.stuck),
+        top: top.map((r) => ({
+            id: Number(r.id), name: r.name, gameMode: Number(r.game_mode),
+            weekOneHours: Number(r.week_one_hours), weekFourHours: Number(r.week_four_hours),
+        })),
+    };
+}
+
 /** The index page. null until the collector has built its first report. */
 export async function getMapOverview(window: MapWindow, gameMode: number | null): Promise<MapOverview | null> {
     const trends = hasPreviousWindow(window);
@@ -118,7 +147,7 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
         LIMIT :trendMaps
     `, replacements) : Promise.resolve([]);
 
-    const [overview, totals, top, rising, fading, waves] = await Promise.all([
+    const [overview, totals, top, rising, fading, waves, stuck] = await Promise.all([
         select(`SELECT * FROM map_overview WHERE window_key IN (:window, 'all')`, replacements),
         select(`
             SELECT SUM(s.prev_player_hours)::float8 AS prev
@@ -135,6 +164,7 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
             ORDER BY s.best_wave DESC, s.player_hours DESC, s.canonical_map_id
             LIMIT :waveMaps
         `, replacements) : Promise.resolve([]),
+        getMapsThatStuck(gameMode),
     ]);
 
     if (overview.length === 0) return null;
@@ -159,6 +189,7 @@ export async function getMapOverview(window: MapWindow, gameMode: number | null)
         rising: rising.map((r) => toListItem(r, window)),
         fading: fading.map((r) => toListItem(r, window)),
         waves: waves.map((r) => ({ id: Number(r.id), name: r.name, waves: toWaves(r) })),
+        stuck,
     };
 }
 

@@ -46,6 +46,27 @@ export interface MapWaveRow {
     waves: MapWaves;
 }
 
+/** A map counts for "maps that stuck" with this many player-hours in its first week... */
+export const MIN_FIRST_WEEK_HOURS = 10;
+/** ...and stuck when its fourth week (days 24-30) has at least this share of them. */
+export const STUCK_SHARE = 0.25;
+
+export interface StuckMap {
+    id: number;
+    name: string;
+    gameMode: number;
+    weekOneHours: number;
+    weekFourHours: number;
+}
+
+export interface MapsThatStuck {
+    /** Maps old and busy enough to judge. */
+    judged: number;
+    stuck: number;
+    /** Stuck maps with the most player-hours in week four. */
+    top: StuckMap[];
+}
+
 /** Upper bounds in minutes of the match length buckets; the last one is open. */
 export const MATCH_LENGTH_BOUNDS = [10, 20, 30, 45, 60, 90, 120] as const;
 
@@ -109,6 +130,8 @@ export interface MapOverview {
     fading: MapListItem[];
     /** Survival maps by the highest wave reached; empty when the mode filter is on another mode. */
     waves: MapWaveRow[];
+    /** All time, whatever the window; follows the mode filter. */
+    stuck: MapsThatStuck;
 }
 
 export interface MapList {

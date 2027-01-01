@@ -480,8 +480,26 @@ const buildMapOverviewSQL = `
 	LEFT JOIN lengths l USING (window_key, game_mode)
 `
 
-// BuildMapReport is step 4: it replaces map_stats and map_overview in one
-// transaction, so readers keep the old report until the new one is complete.
+// Maps first seen in the first 7 days of data may be older than that, so their
+// "first week" means nothing. Data starts where both the map history and the
+// daily usage do.
+const buildMapRetentionSQL = `
+	INSERT INTO map_retention (canonical_map_id, game_mode, first_day, week_one_hours, week_four_hours)
+	SELECT r.canonical_map_id, r.game_mode, r.first_day,
+	       COALESCE(sum(d.player_hours) FILTER (WHERE d.day < r.first_day + 7), 0),
+	       COALESCE(sum(d.player_hours) FILTER (WHERE d.day >= r.first_day + 23), 0)
+	FROM (SELECT canonical_map_id, game_mode, (first_seen AT TIME ZONE 'UTC')::date AS first_day FROM reported) r
+	JOIN map_daily d ON d.canonical_map_id = r.canonical_map_id
+	                AND d.day >= r.first_day AND d.day < r.first_day + 30
+	WHERE r.first_day >= 7 + GREATEST(
+	        (SELECT (min(valid_from) AT TIME ZONE 'UTC')::date FROM server_maps_history),
+	        (SELECT min(day) FROM map_daily))
+	  AND r.first_day + 30 <= (now() AT TIME ZONE 'UTC')::date
+	GROUP BY r.canonical_map_id, r.game_mode, r.first_day
+`
+
+// BuildMapReport is step 4: it replaces map_stats, map_overview and
+// map_retention in one transaction, so readers keep the old report until the new one is complete.
 // Maps with fewer than minPlays history rows are left out.
 func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, error) {
 	const op = "BuildMapReport"
@@ -497,6 +515,8 @@ func (r *Repository) BuildMapReport(ctx context.Context, minPlays int) (int64, e
 			buildMapStatsSQL,
 			`DELETE FROM map_overview`,
 			buildMapOverviewSQL,
+			`DELETE FROM map_retention`,
+			buildMapRetentionSQL,
 		} {
 			tag, err := r.exec(ctx, q, op, sql)
 			if err != nil {

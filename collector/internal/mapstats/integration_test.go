@@ -431,3 +431,36 @@ func TestWavesReached(t *testing.T) {
 	sc.check("no waves from runs without two players", `SELECT best_wave IS NULL AND wave_runs = 0`+stats+`2`)
 	sc.check("no waves outside Survival", `SELECT best_wave IS NULL AND sessions = 1`+stats+`6`)
 }
+
+func TestMapsThatStuck(t *testing.T) {
+	sc := newScenario(t, 1)
+	const d = 24 * time.Hour
+	today := sc.now.Truncate(d)
+	firstSeen := map[int]int{mapA: 60, mapB: 53, mapC: 52, mapD: 30, mapE: 29} // days ago
+	// One hour a day on each map. B keeps half its players from day 8 on, C loses them all.
+	for ago := 60; ago >= 1; ago-- {
+		for id := mapA; id <= mapE; id++ {
+			age := firstSeen[id] - ago
+			if age < 0 {
+				continue
+			}
+			n := 4
+			if id == mapB && age >= 7 {
+				n = 2
+			}
+			if id == mapC && age >= 7 {
+				n = 0
+			}
+			from := today.Add(-time.Duration(ago)*d + time.Duration(id)*time.Hour)
+			sc.run(1, id, from, from.Add(time.Hour), players(n))
+		}
+	}
+	sc.build()
+
+	sc.check("day 1-7 and 24-30 of the map that kept half", `
+		SELECT round(week_one_hours) = 28 AND round(week_four_hours) = 14 FROM map_retention WHERE canonical_map_id = 2`)
+	sc.check("the map everyone left", `
+		SELECT round(week_one_hours) = 28 AND week_four_hours = 0 FROM map_retention WHERE canonical_map_id = 3`)
+	sc.check("not the map from the first 7 days of data, nor the one seen for 29 days", `
+		SELECT array_agg(canonical_map_id ORDER BY canonical_map_id) = '{2,3,4}' FROM map_retention`)
+}
