@@ -16,6 +16,13 @@ export const MIN_TREND_HOURS = 10;
 /** Upper bounds in minutes of the match length buckets; the last one is open. */
 export const MATCH_LENGTH_BOUNDS = [10, 20, 30, 45, 60, 90, 120] as const;
 
+/** The game's ordinals, as in `getVanillaModeName` (common/Gamemode.ts). */
+export const SURVIVAL = 0;
+export const SANDBOX = 1;
+
+/** Sandbox has no match to finish, so nothing about match length covers it or is shown for it. */
+export const hasMatchLength = (gameMode: number | null): boolean => gameMode !== SANDBOX;
+
 /** One map (an exact name + base game mode) in one window. */
 export interface MapListItem {
     /** Canonical map id: the lowest registry id of the map. */
@@ -58,6 +65,7 @@ export interface MapOverview {
     playerHours: number;
     prevPlayerHours: number | null;
     newMaps: number;
+    /** Sandbox is not in this, nor in lengthHist. */
     medianMinutes: number | null;
     /** Share (0-1) of player-hours on maps first seen in the last 30 days. */
     shareFresh: number | null;

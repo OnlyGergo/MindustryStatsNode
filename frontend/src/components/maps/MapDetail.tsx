@@ -1,6 +1,6 @@
 import React, { lazy, useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { hasPreviousWindow, MAP_HEATMAP_DAYS } from "../../../../common/models/maps.ts";
+import { hasMatchLength, hasPreviousWindow, MAP_HEATMAP_DAYS } from "../../../../common/models/maps.ts";
 import type { MapDetails, MapHeatmapDays, MapHost } from "../../../../common/models/maps.ts";
 import { getVanillaModeName } from "../../../../common/Gamemode.ts";
 import { useChartData } from "../../hooks/useChartData.ts";
@@ -142,7 +142,9 @@ const MapDetail: React.FC<{ details: MapDetails }> = ({ details }) => {
       title: "While at least 2 players were on",
     },
     { label: "Times played", value: formatInt(s.sessions), title: "Matches with at least 2 players, including any still running" },
-    { label: "Median match", value: s.medianMinutes === null ? "–" : formatMinutes(s.medianMinutes) },
+    ...(hasMatchLength(details.gameMode)
+      ? [{ label: "Median match", value: s.medianMinutes === null ? "–" : formatMinutes(s.medianMinutes) }]
+      : []),
     { label: "Rank", value: s.rank === null ? "–" : `#${formatInt(s.rank)}`, sub: `of ${formatInt(s.rankedMaps)}`, title: "By player-hours, all modes" },
   ];
 

@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { hasPreviousWindow, mapMovement, MIN_TREND_HOURS } from "../../../../common/models/maps.ts";
+import { hasMatchLength, hasPreviousWindow, mapMovement, MIN_TREND_HOURS } from "../../../../common/models/maps.ts";
 import type { MapListItem, MapOverview, RankedMap } from "../../../../common/models/maps.ts";
 import { getVanillaModeName } from "../../../../common/Gamemode.ts";
 import type { MapsSearch } from "../../routes/-mapsSearch.ts";
@@ -87,7 +87,9 @@ const MapsOverview: React.FC<{ overview: MapOverview }> = ({ overview: o }) => {
       title: change ? "Compared with the period before" : undefined,
     },
     ...(o.window === "all" ? [] : [{ label: "New maps", value: formatInt(o.newMaps), title: "First seen in this window" }]),
-    { label: "Median match", value: o.medianMinutes === null ? "–" : formatMinutes(o.medianMinutes) },
+    ...(hasMatchLength(o.gameMode)
+      ? [{ label: "Median match", value: o.medianMinutes === null ? "–" : formatMinutes(o.medianMinutes) }]
+      : []),
     {
       label: "On fresh maps",
       value: o.shareFresh === null ? "–" : `${Math.round(o.shareFresh * 100)}%`,
@@ -139,9 +141,11 @@ const MapsOverview: React.FC<{ overview: MapOverview }> = ({ overview: o }) => {
               <Panel title="Fading" size="sm"><Movers maps={o.fading} /></Panel>
             </>
           )}
-          <Panel title="How long a match lasts" size="md">
-            <MatchLengths hist={o.lengthHist} medianMinutes={o.medianMinutes} />
-          </Panel>
+          {hasMatchLength(o.gameMode) && (
+            <Panel title="How long a match lasts" size="md">
+              <MatchLengths hist={o.lengthHist} medianMinutes={o.medianMinutes} allModes={o.gameMode === null} />
+            </Panel>
+          )}
         </div>
 
         <p className="text-[11px] text-dim">

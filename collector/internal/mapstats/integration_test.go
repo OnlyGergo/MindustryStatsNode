@@ -338,3 +338,25 @@ func TestRunningMapsCount(t *testing.T) {
 	sc.check("an excluded hub's map is neither",
 		`SELECT sessions = 0 AND live_since IS NULL FROM map_stats WHERE canonical_map_id = 5 AND window_key = 'all'`)
 }
+
+func TestSandboxHasNoMatchLength(t *testing.T) {
+	sc := newScenario(t, 1)
+	at := sc.now.Add(-20 * time.Hour)
+	for _, r := range []struct{ id, minutes int }{{mapA, 30}, {mapSandbox, 300}, {mapB, 50}, {mapSandbox, 300}} {
+		end := at.Add(time.Duration(r.minutes) * time.Minute)
+		sc.run(1, r.id, at, end, players(3))
+		at = end
+	}
+	sc.build()
+
+	sc.check("all modes: only the two survival matches", `
+		SELECT median_minutes BETWEEN 38 AND 48 AND (SELECT sum(n) FROM unnest(length_hist) n) = 2
+		FROM map_overview WHERE window_key = '24h' AND game_mode = -1`)
+	sc.check("Sandbox has neither", `
+		SELECT median_minutes IS NULL AND (SELECT sum(n) FROM unnest(length_hist) n) = 0
+		FROM map_overview WHERE window_key = '24h' AND game_mode = 1`)
+	sc.check("a Sandbox map has plays but no median", `
+		SELECT sessions = 2 AND median_minutes IS NULL FROM map_stats WHERE canonical_map_id = 6 AND window_key = '24h'`)
+	sc.check("a survival map keeps its median", `
+		SELECT median_minutes = 30 FROM map_stats WHERE canonical_map_id = 1 AND window_key = '24h'`)
+}

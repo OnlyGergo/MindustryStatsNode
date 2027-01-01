@@ -4,7 +4,7 @@ import { formatInt, formatMinutes } from "../leaderboard/format.ts";
 const LABELS = ["<10", "10–20", "20–30", "30–45", "45–60", "60–90", "90–120", "2h+"];
 
 /** Histogram of match lengths; the bar holding the median is in the full accent. */
-export const MatchLengths = ({ hist, medianMinutes }: { hist: number[]; medianMinutes: number | null }) => {
+export const MatchLengths = ({ hist, medianMinutes, allModes }: { hist: number[]; medianMinutes: number | null; allModes: boolean }) => {
   const total = hist.reduce((a, b) => a + b, 0);
   if (total === 0) return <p className="text-sm text-dim">No finished matches in this window.</p>;
   const max = Math.max(...hist);
@@ -33,6 +33,7 @@ export const MatchLengths = ({ hist, medianMinutes }: { hist: number[]; medianMi
       <p className="text-xs text-dim mt-2">
         Minutes a map stays on, over {formatInt(total)} matches with at least 2 players
         {medianMinutes !== null && <> · half are over within <b className="text-tx">{formatMinutes(medianMinutes)}</b></>}
+        {allModes && " · Sandbox not counted"}
       </p>
     </>
   );

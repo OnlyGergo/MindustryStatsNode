@@ -328,6 +328,10 @@ const unstoredRunsSQL = `
 	) p
 `
 
+// Sandbox has no match to finish, so it is left out of every match length.
+// 1 is the game's own ordinal (common/Gamemode.ts).
+const hasMatchLength = `r.game_mode <> 1`
+
 const buildMapStatsSQL = `
 	WITH usage AS (
 	  SELECT w.key, w.since, h.canonical_map_id, h.family_id, h.bucket AS at, h.bucket AS peak_at,
@@ -377,7 +381,8 @@ const buildMapStatsSQL = `
 	       CASE WHEN w.key IN ('24h', '7d', '30d') THEN COALESCE(u.prev_player_hours, 0) END,
 	       u.peak, u.peak_at, COALESCE(u.populated_hours, 0),
 	       u.populated_player_hours / NULLIF(u.populated_hours, 0),
-	       COALESCE(u.servers, 0), COALESCE(s.sessions, 0), s.median_minutes,
+	       COALESCE(u.servers, 0), COALESCE(s.sessions, 0),
+	       CASE WHEN ` + hasMatchLength + ` THEN s.median_minutes END,
 	       r.first_seen, l.last_played, live.live_since, now()
 	FROM reported r
 	CROSS JOIN windows w
@@ -412,7 +417,7 @@ const buildMapOverviewSQL = `
 	  FROM windows w
 	  JOIN map_sessions_folded f ON w.since IS NULL OR f.ended >= w.since
 	  JOIN reported r ON r.canonical_map_id = f.canonical_map_id
-	  WHERE f.peak >= 2
+	  WHERE f.peak >= 2 AND ` + hasMatchLength + `
 	  GROUP BY GROUPING SETS ((w.key, r.game_mode), (w.key))
 	), maps AS (
 	  SELECT COALESCE(game_mode, -1) AS game_mode, count(*) AS reported_maps
