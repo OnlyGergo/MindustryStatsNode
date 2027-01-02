@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -258,5 +259,32 @@ func TestSilenceIsDroppedUnlessRecorded(t *testing.T) {
 	}
 	if raw := <-out; raw.ServerID != 2 || raw.Online {
 		t.Errorf("result = %+v, want server 2 offline", raw)
+	}
+}
+
+func TestShutdownRecordsNoSilence(t *testing.T) {
+	// A server that never answers, so the query is still waiting at cancel.
+	silent, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+
+	out := make(chan RawServerData, 100)
+	c := New(config.CollectorConfig{Concurrency: 1, ServerCollectionInterval: time.Second}, nil, poller.New(time.Minute, nil, nil), out)
+	server := repository.ServerRecord{ID: 1, Host: "127.0.0.1", Port: silent.LocalAddr().(*net.UDPAddr).Port, RecordOffline: true}
+
+	// Repeated because a send and a cancelled context are picked at random.
+	for i := 0; i < 50; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			_, _, _ = silent.ReadFromUDP(make([]byte, 16))
+			cancel()
+		}()
+		c.processServerDiscovery(ctx, server)
+		cancel()
+	}
+	if len(out) != 0 {
+		t.Errorf("%d offline results from queries cut short by shutdown, want 0", len(out))
 	}
 }

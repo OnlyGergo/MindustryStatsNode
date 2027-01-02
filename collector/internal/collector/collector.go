@@ -188,6 +188,12 @@ func (c *Collector) work(ctx context.Context) {
 		if !ok {
 			return
 		}
+		// A closed queue still hands out what it holds; none of it is polled
+		// once shutdown has started.
+		if ctx.Err() != nil {
+			c.tasks.done()
+			return
+		}
 		if err := c.limiter.acquire(ctx); err != nil {
 			c.tasks.done()
 			return
@@ -199,7 +205,8 @@ func (c *Collector) work(ctx context.Context) {
 
 // processServerDiscovery queries one server and pushes the result, online or
 // not -- the offline sample is what keeps a server's uptime history honest.
-// Silence is dropped only where RecordOffline says it proves nothing.
+// Silence is dropped where RecordOffline says it proves nothing, and during
+// shutdown, which cuts queries short before their timeout.
 func (c *Collector) processServerDiscovery(ctx context.Context, server repository.ServerRecord) {
 	serverKey := CacheKey(server.ID)
 
@@ -237,7 +244,7 @@ func (c *Collector) processServerDiscovery(ctx context.Context, server repositor
 		}
 	}
 
-	if !raw.Online && !server.RecordOffline {
+	if !raw.Online && (!server.RecordOffline || ctx.Err() != nil) {
 		return
 	}
 
