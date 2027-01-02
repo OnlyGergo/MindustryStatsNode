@@ -604,14 +604,16 @@ func TestGetServersSplitsBetweenCollectors(t *testing.T) {
 		sampleAge time.Duration
 		seenAge   time.Duration
 		// "" not polled, "+" polled, "+off" polled and silence recorded
-		primary, sweep, secondary string
+		primary, sweep, secondary, secondarySweep string
 	}{
-		{"healthy", false, true, time.Minute, time.Minute, "+off", "+off", ""},
-		{"one-lost-packet", false, false, time.Minute, 6 * time.Minute, "+off", "+off", ""},
-		{"unreachable", false, false, time.Minute, time.Hour, "+off", "+off", "+"},
-		{"blocked-up", true, true, time.Minute, time.Minute, "", "+", "+off"},
-		{"blocked-down", true, false, time.Minute, time.Hour, "", "+", "+off"},
-		{"blocked-stale", true, true, 11 * time.Minute, 11 * time.Minute, "+", "+", "+off"},
+		{"healthy", false, true, time.Minute, time.Minute, "+off", "+off", "", ""},
+		{"one-lost-packet", false, false, time.Minute, 6 * time.Minute, "+off", "+off", "", ""},
+		{"unreachable", false, false, time.Minute, time.Hour, "+off", "+off", "+", "+"},
+		{"blocked-up", true, true, time.Minute, time.Minute, "", "+", "+off", "+off"},
+		{"blocked-down", true, false, time.Minute, time.Hour, "", "+", "+off", "+off"},
+		{"blocked-stale", true, true, 11 * time.Minute, 11 * time.Minute, "+", "+", "+off", "+off"},
+		{"long-gone", false, false, time.Minute, 48 * time.Hour, "+off", "+off", "", "+"},
+		{"blocked-long-gone", true, false, time.Minute, 48 * time.Hour, "", "+", "+off", "+off"},
 	}
 	for _, s := range states {
 		seedServers(t, repo, repository.ServerInput{Name: "N", Host: s.host, Port: 6567})
@@ -632,6 +634,7 @@ func TestGetServersSplitsBetweenCollectors(t *testing.T) {
 	poll := func(q repository.ServerQuery) map[string]string {
 		t.Helper()
 		q.Interval = interval
+		q.FullInterval = 24 * time.Hour
 		servers, err := repo.GetServers(ctx, q)
 		if err != nil {
 			t.Fatal(err)
@@ -648,10 +651,13 @@ func TestGetServersSplitsBetweenCollectors(t *testing.T) {
 	primary := poll(repository.ServerQuery{})
 	sweep := poll(repository.ServerQuery{All: true})
 	secondary := poll(repository.ServerQuery{Secondary: true})
+	secondarySweep := poll(repository.ServerQuery{Secondary: true, All: true})
 	for _, s := range states {
-		if primary[s.host] != s.primary || sweep[s.host] != s.sweep || secondary[s.host] != s.secondary {
-			t.Errorf("%s: primary %q, sweep %q, secondary %q; want %q, %q, %q", s.host,
-				primary[s.host], sweep[s.host], secondary[s.host], s.primary, s.sweep, s.secondary)
+		if primary[s.host] != s.primary || sweep[s.host] != s.sweep || secondary[s.host] != s.secondary ||
+			secondarySweep[s.host] != s.secondarySweep {
+			t.Errorf("%s: primary %q, sweep %q, secondary %q, secondary sweep %q; want %q, %q, %q, %q", s.host,
+				primary[s.host], sweep[s.host], secondary[s.host], secondarySweep[s.host],
+				s.primary, s.sweep, s.secondary, s.secondarySweep)
 		}
 	}
 }

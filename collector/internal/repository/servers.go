@@ -28,6 +28,9 @@ type ServerQuery struct {
 	// Interval is how often servers are polled, which the staleness limits below
 	// are multiples of.
 	Interval time.Duration
+	// FullInterval is the time between full sweeps.  The secondary tries a
+	// server of the primary's that has been silent for longer only on a sweep.
+	FullInterval time.Duration
 }
 
 // The primary polls a datacenter_blocked server again once the secondary has
@@ -81,7 +84,9 @@ type StatRow struct {
 // primary polls the unblocked servers, plus the blocked ones on a full sweep (to
 // notice it can reach them again) or when the secondary has gone quiet.  The
 // secondary polls the blocked ones, and tries those the primary has not reached
-// for a while.  An answer hands the server over, see BulkUpdateLastSeen.  Only
+// for a while: every cycle at first, then only on its full sweeps once they have
+// been silent for FullInterval.  Its sweeps cover every live member, like the
+// primary's.  An answer hands the server over, see BulkUpdateLastSeen.  Only
 // the collector a server is assigned to records its silence: the other one not
 // reaching it says nothing, so while the secondary is down its servers get a gap
 // rather than false offline samples.
@@ -95,6 +100,8 @@ func (r *Repository) GetServers(ctx context.Context, q ServerQuery) ([]ServerRec
 			       COALESCE(cur.online, FALSE) AS online,
 			       s.last_seen IS NULL
 			           OR s.last_seen < now() - $4::float8 * interval '1 second' AS unreachable,
+			       COALESCE(s.last_seen, s.created_at)
+			           < now() - $5::float8 * interval '1 second' AS long_gone,
 			       cur.timestamp IS NULL
 			           OR cur.timestamp < now() - $3::float8 * interval '1 second' AS stale,
 			       row_number() OVER (
@@ -114,12 +121,14 @@ func (r *Repository) GetServers(ctx context.Context, q ServerQuery) ([]ServerRec
 		FROM live l
 		LEFT JOIN server_groups g ON g.id = l.server_group_id
 		WHERE CASE WHEN $2 THEN
-		               l.rank = 1 AND (l.datacenter_blocked OR (NOT l.online AND l.unreachable))
+		               (l.datacenter_blocked OR (NOT l.online AND l.unreachable))
+		               AND ($1 OR (l.rank = 1 AND (l.datacenter_blocked OR NOT l.long_gone)))
 		           ELSE
 		               $1 OR (l.rank = 1 AND (NOT l.datacenter_blocked OR l.stale))
 		      END
 		ORDER BY l.id
-	`, q.All, q.Secondary, (staleIntervals * q.Interval).Seconds(), (unreachableIntervals * q.Interval).Seconds())
+	`, q.All, q.Secondary, (staleIntervals * q.Interval).Seconds(), (unreachableIntervals * q.Interval).Seconds(),
+		q.FullInterval.Seconds())
 	if err != nil {
 		return nil, &OperationError{Operation: "getServers", Err: err}
 	}

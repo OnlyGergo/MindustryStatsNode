@@ -74,6 +74,9 @@ maintain it themselves:
 
 - The secondary tries a server once the primary has not reached it for three
   intervals. If it answers, it is flagged, and only the secondary polls it.
+  Once a server has been silent for `FULL_COLLECTION_INTERVAL_MS` (24h), the
+  secondary only tries it on its full sweep, on startup and then once per that
+  interval.
 - The primary retries flagged servers on its daily full sweep, and takes back
   any that answer. Silence there is ignored.
 - If a flagged server gets no sample for two intervals, the secondary is down,

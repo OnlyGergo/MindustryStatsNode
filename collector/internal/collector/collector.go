@@ -135,15 +135,18 @@ func (c *Collector) Run(ctx context.Context) error {
 
 // CollectServers reads the server list fresh from the database and queues every
 // server for a poll: only each merged family's primary member, except once per
-// FullCollectionInterval (and on startup), when every live member is polled. The
-// secondary collector does no full sweeps.
+// FullCollectionInterval (and on startup), when every live member is polled. On
+// the secondary, that sweep is also the only time long-silent servers of the
+// primary's are tried.
 func (c *Collector) CollectServers(ctx context.Context) error {
 	now := time.Now()
-	full := !c.cfg.Secondary && fullSweepDue(c.lastFullSweep, now, c.cfg.FullCollectionInterval)
+	full := fullSweepDue(c.lastFullSweep, now, c.cfg.FullCollectionInterval)
 	servers, err := c.repo.GetServers(ctx, repository.ServerQuery{
 		Secondary: c.cfg.Secondary,
 		All:       full,
 		Interval:  c.cfg.DataCollectionInterval,
+
+		FullInterval: c.cfg.FullCollectionInterval,
 	})
 	switch {
 	case err == nil:
